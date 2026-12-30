@@ -30,6 +30,7 @@ import * as Command from "effect/cli/Command";
 
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
 import { baseDirFlag } from "./config.ts";
+import { appSettingsCommand } from "./desktopSettings.ts";
 
 const CLI_RESPONSE_TIMEOUT_MS = 17_000;
 const SOCKET_RETRY_MS = 200;
@@ -311,4 +312,5 @@ export const appCommand = Command.make("app", {
 }).pipe(
   Command.withDescription("Open a project in the running T3 Code desktop app."),
   Command.withHandler(runAppCommand),
+  Command.withSubcommands([appSettingsCommand]),
 );

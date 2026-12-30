@@ -57,6 +57,7 @@
     "./Quiescence": "./src/Quiescence.ts",
     "./schemaJson": "./src/schemaJson.ts",
     "./clientSettingsFile": "./src/clientSettingsFile.ts",
+    "./desktopSettingsFile": "./src/desktopSettingsFile.ts",
     "./schemaYaml": "./src/schemaYaml.ts",
     "./grepOutput": "./src/grepOutput.ts",
     "./toolActivity": "./src/toolActivity.ts",

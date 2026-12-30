@@ -12,11 +12,13 @@ import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestratio
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { resolveDefaultDesktopSettings } from "@t3tools/shared/desktopSettingsFile";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import packageJson from "../../../../package.json" with { type: "json" };
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
@@ -355,3 +357,52 @@ it("preferences cuts writing-style instructions at a whole grapheme", () => {
     truncated: true,
   });
 });
+
+it.effect("t3_desktop_settings_update saves keys and says which need a restart", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const read = toolkit.handle("t3_desktop_settings_read", {}).pipe(
+      Stream.unwrap,
+      Stream.runCollect,
+      Effect.map((result) => result.at(-1)?.result),
+    );
+    const update = (patch: { readonly [key: string]: string | number | boolean | null }) =>
+      toolkit.handle("t3_desktop_settings_update", { patch }).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.map((result) => result.at(-1)?.result),
+      );
+    const defaults = resolveDefaultDesktopSettings(packageJson.version);
+    expect(yield* read).toEqual(defaults);
+
+    const nightly = {
+      ...defaults,
+      updateChannel: "nightly",
+      updateChannelConfiguredByUser: true,
+    };
+    expect(yield* update({ updateChannel: "nightly" })).toEqual({
+      settings: nightly,
+      appliedLive: ["updateChannel"],
+      restartRequired: [],
+    });
+    const exposed = { ...nightly, serverExposureMode: "network-accessible" };
+    expect(yield* update({ serverExposureMode: "network-accessible" })).toEqual({
+      settings: exposed,
+      appliedLive: [],
+      restartRequired: ["serverExposureMode"],
+    });
+    expect(yield* read).toEqual(exposed);
+  }).pipe(Effect.provide(layerEnvironment())),
+);
+
+it.effect("t3_desktop_settings_update rejects read-only and unknown keys", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    for (const patch of [{ mainWindowBounds: null }, { notASetting: true }]) {
+      const result = yield* toolkit
+        .handle("t3_desktop_settings_update", { patch })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(result.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+    }
+  }).pipe(Effect.provide(layerEnvironment())),
+);

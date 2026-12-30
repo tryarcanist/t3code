@@ -10,8 +10,13 @@ import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import { mcpServerStartsEagerly } from "@t3tools/shared/agentTools";
+import {
+  patchDesktopSettingsFile,
+  readDesktopSettingsFile,
+} from "@t3tools/shared/desktopSettingsFile";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import packageJson from "../../../../package.json" with { type: "json" };
 import { patchClientSettingsFile, readClientSettingsFile } from "../../../cli/settings.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
@@ -364,6 +369,43 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
             ClientSettingsWriteError: () => Effect.fail(unavailable()),
           }),
         );
+      });
+      return yield* scope.thread === undefined
+        ? update
+        : executor.withLock(scope.thread.threadId, update);
+    }),
+  ),
+  t3_desktop_settings_read: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      yield* access;
+      const config = yield* ServerConfig.ServerConfig;
+      return yield* readDesktopSettingsFile(config.stateDir, packageJson.version).pipe(
+        Effect.mapError(unavailable),
+      );
+    }),
+  ),
+  t3_desktop_settings_update: McpToolAccess.writesEnvironment(({ patch }, check) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+      const config = yield* ServerConfig.ServerConfig;
+      const update = Effect.gen(function* () {
+        yield* check;
+        yield* access;
+        const { settings, appliedLive, restartRequired } = yield* patchDesktopSettingsFile(
+          config.stateDir,
+          patch,
+          packageJson.version,
+        ).pipe(
+          Effect.catchTags({
+            DesktopSettingsInvalidError: (error) => Effect.fail(invalid(error.message)),
+            DesktopSettingsKeyUnknownError: (error) => Effect.fail(invalid(error.message)),
+            DesktopSettingsKeyReadOnlyError: (error) => Effect.fail(invalid(error.message)),
+            DesktopSettingsReadError: () => Effect.fail(unavailable()),
+            DesktopSettingsFileWriteError: () => Effect.fail(unavailable()),
+          }),
+        );
+        return { settings, appliedLive, restartRequired };
       });
       return yield* scope.thread === undefined
         ? update

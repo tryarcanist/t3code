@@ -693,6 +693,32 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  // Follows an outside edit of the saved track. It never checks, downloads, installs or restarts.
+  const followSavedChannel = Effect.fn("desktop.updates.followSavedChannel")(function* () {
+    const finishedActions = yield* PubSub.subscribe(finishedUpdateActions);
+    // A running download or install owns the state and the updater until it finishes.
+    while (Option.isSome(yield* tryStartChannelChange)) yield* PubSub.take(finishedActions);
+
+    yield* Effect.gen(function* () {
+      // Read the current settings: a save in the app may have replaced the edit meanwhile.
+      const nextChannel = (yield* desktopSettings.get).updateChannel;
+      if (nextChannel === (yield* Ref.get(updateStateRef)).channel) return;
+      yield* Effect.annotateCurrentSpan({ channel: nextChannel });
+
+      // The floor belongs to a guarded switch; an edited file has not passed that guard.
+      yield* Ref.set(releaseFloorRef, Option.none());
+      const disabledReason = yield* resolveDisabledReason;
+      yield* setState(
+        yield* baseUpdateState(
+          nextChannel,
+          Option.orElse(disabledReason, () => channelBlockedReason(nextChannel)),
+        ),
+      );
+      if (Option.isSome(disabledReason) || !(yield* Ref.get(updaterConfiguredRef))) return;
+      yield* applyAutoUpdaterChannel(nextChannel);
+    }).pipe(Effect.ensuring(finishUpdateAction("channel")));
+  }, Effect.scoped);
+
   // The flag is shared updater state, so callers flip it only while holding a reservation.
   const runUpdaterCheck = Effect.fn("desktop.updates.runUpdaterCheck")(function* (
     allowDowngrade: boolean,
@@ -1713,6 +1739,11 @@ export const make = Effect.gen(function* () {
         } as ElectronUpdater.ElectronUpdaterFeedUrl);
       }
 
+      // Subscribe before the first read, and before builds without updates return below.
+      yield* desktopSettings.externalChanges.pipe(
+        Stream.runForEach(() => followSavedChannel()),
+        Effect.forkScoped({ startImmediately: true }),
+      );
       const settings = yield* desktopSettings.get;
       const disabledReason = yield* resolveDisabledReason;
       // A blocked nightly channel still lets the user switch back to stable, so it stays updatable.

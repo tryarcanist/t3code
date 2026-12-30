@@ -1,9 +1,11 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import { DesktopUpdateStateSchema } from "@t3tools/contracts/ipc";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -990,6 +992,61 @@ describe("DesktopUpdates", () => {
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
+
+  it.effect.each([
+    { build: "a build without an update feed", feed: "false", status: "disabled" },
+    { build: "an updating build", feed: "true", status: "idle" },
+  ] as const)("follows an outside channel edit in $build", ({ feed, status }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-updates-external-" });
+      const harness = makeHarness({
+        env: { T3CODE_HOME: home, T3CODE_DESKTOP_MOCK_UPDATES: feed },
+      });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const environment = yield* DesktopEnvironment.DesktopEnvironment;
+          const settings = yield* DesktopAppSettings.DesktopAppSettings;
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          const before = yield* updates.getState;
+          assert.equal(before.channel, "latest");
+          assert.equal(before.status, status);
+          const feedUrls = harness.feedUrls().length;
+          const listeners = harness.listenerCount();
+
+          const settingsPath = environment.desktopSettingsPath;
+          yield* fileSystem.makeDirectory(environment.path.dirname(settingsPath), {
+            recursive: true,
+          });
+          yield* fileSystem.writeFileString(
+            settingsPath,
+            `{"updateChannel":"nightly","updateChannelConfiguredByUser":true}`,
+          );
+          const { changes } = yield* updates.subscribe;
+          // Any save reads the outside edit first and publishes it, without the watcher's timing.
+          yield* settings.setLocalEnvironmentEnabled(false);
+          yield* Stream.runHead(changes);
+          yield* flushCallbacks;
+
+          const state = yield* updates.getState;
+          assert.equal(state.channel, "nightly");
+          assert.equal(state.status, status);
+          assert.equal(state.message, before.message);
+          assert.deepEqual(harness.sentStates.at(-1), state);
+          // Only a nightly updater asks for the full changelog.
+          assert.equal(harness.fullChangelog(), status === "idle");
+          assert.equal(harness.checkCount(), 0);
+          assert.equal(harness.downloadCount(), 0);
+          assert.equal(harness.quitAndInstalls(), 0);
+          assert.equal(harness.feedUrls().length, feedUrls);
+          assert.equal(harness.listenerCount(), listeners);
+          if (status === "disabled") assert.equal(listeners, 0);
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   it.effect("offers older releases only to checks that leave the running build's track", () => {
     const harness = makeHarness({ beforeSetUpdateChannel: Effect.void });
