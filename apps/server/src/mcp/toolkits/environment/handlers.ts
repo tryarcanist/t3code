@@ -12,6 +12,8 @@ import type { ServerSettings } from "@t3tools/contracts/settings";
 import { mcpServerStartsEagerly } from "@t3tools/shared/agentTools";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { patchClientSettingsFile, readClientSettingsFile } from "../../../cli/settings.ts";
+import * as ServerConfig from "../../../config.ts";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
@@ -331,6 +333,36 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         const { settings } = yield* access;
         return preferences(
           yield* settings.updateSettings(patch).pipe(Effect.mapError(unavailable)),
+        );
+      });
+      return yield* scope.thread === undefined
+        ? update
+        : executor.withLock(scope.thread.threadId, update);
+    }),
+  ),
+  t3_client_settings_read: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      yield* access;
+      const config = yield* ServerConfig.ServerConfig;
+      return yield* readClientSettingsFile(config.stateDir).pipe(Effect.mapError(unavailable));
+    }),
+  ),
+  t3_client_settings_update: McpToolAccess.writesEnvironment(({ patch }, check) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+      const config = yield* ServerConfig.ServerConfig;
+      const update = Effect.gen(function* () {
+        yield* check;
+        yield* access;
+        return yield* patchClientSettingsFile(config.stateDir, patch).pipe(
+          Effect.catchTags({
+            ClientSettingsInvalidError: (error) => Effect.fail(invalid(error.message)),
+            ClientSettingsKeyUnknownError: ({ key }) =>
+              Effect.fail(invalid(`"${key}" is not a client setting.`)),
+            ClientSettingsReadError: () => Effect.fail(unavailable()),
+            ClientSettingsWriteError: () => Effect.fail(unavailable()),
+          }),
         );
       });
       return yield* scope.thread === undefined

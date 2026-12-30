@@ -32,6 +32,7 @@ import type { serveCommand, startCommand } from "./cli/serverCommand.ts";
 import { sharedServerCommandFlags } from "./cli/serverFlags.ts";
 import type { serviceCommand } from "./cli/service.ts";
 import type { servicePreflightCommand } from "./cli/servicePreflight.ts";
+import type { settingsCommand } from "./cli/settings.ts";
 import type { speechWorkerCommand } from "./cli/speechWorker.ts";
 import type { sshHelperCommand } from "./cli/sshHelper.ts";
 import type { themeCommand } from "./cli/theme.ts";
@@ -146,6 +147,7 @@ type LoadedCliSubcommand =
   | typeof speechWorkerCommand
   | typeof sshHelperCommand
   | typeof servicePreflightCommand
+  | typeof settingsCommand
   | typeof themeCommand
   | typeof traceCommand
   | typeof doctorCommand
@@ -305,6 +307,11 @@ function makeSubcommandEntries(
       name: "__service-preflight",
       unlisted: true,
       load: () => import("./cli/servicePreflight.ts").then((m) => m.servicePreflightCommand),
+    },
+    {
+      name: "settings",
+      description: "Read and change this machine's client settings.",
+      load: () => import("./cli/settings.ts").then((m) => m.settingsCommand),
     },
     {
       name: "theme",
