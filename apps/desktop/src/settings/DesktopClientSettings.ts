@@ -1,6 +1,9 @@
 import { ClientSettingsSchema, type ClientSettings } from "@t3tools/contracts/settings";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import { decodeClientSettingsJson } from "@t3tools/shared/clientSettingsFile";
+import {
+  CLIENT_SETTINGS_FILE_NAME,
+  decodeClientSettingsJson,
+} from "@t3tools/shared/clientSettingsFile";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -8,10 +11,16 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import * as Ref from "effect/Ref";
 
+import * as Electron from "electron";
+
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { CLIENT_SETTINGS_CHANGED_CHANNEL } from "../ipc/channels.ts";
 
 const ClientSettingsJson = fromLenientJson(ClientSettingsSchema);
 const encodeClientSettingsJson = Schema.encodeEffect(ClientSettingsJson);
@@ -108,7 +117,7 @@ const writeClientSettings = Effect.fnUntraced(function* (input: {
   readonly path: Path.Path;
   readonly settingsPath: string;
   readonly settings: ClientSettings;
-}): Effect.fn.Return<void, DesktopClientSettingsWriteError> {
+}): Effect.fn.Return<string, DesktopClientSettingsWriteError> {
   const encoded = yield* encodeClientSettingsJson(input.settings).pipe(
     Effect.mapError(
       (cause) =>
@@ -119,9 +128,10 @@ const writeClientSettings = Effect.fnUntraced(function* (input: {
         }),
     ),
   );
+  const contents = `${encoded}\n`;
   yield* writeFileStringAtomically({
     filePath: input.settingsPath,
-    contents: `${encoded}\n`,
+    contents,
   }).pipe(
     Effect.provideService(FileSystem.FileSystem, input.fileSystem),
     Effect.provideService(Path.Path, input.path),
@@ -134,24 +144,67 @@ const writeClientSettings = Effect.fnUntraced(function* (input: {
         }),
     ),
   );
+  return contents;
 });
+
+const broadcastClientSettings = (settings: ClientSettings) =>
+  Effect.sync(() => {
+    for (const window of Electron.BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) {
+        window.webContents.send(CLIENT_SETTINGS_CHANGED_CHANNEL, settings);
+      }
+    }
+  });
 
 export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const settingsPath = environment.clientSettingsPath;
+  const lastContentsRef = yield* Ref.make<string | null>(null);
+  // Held across each save, so the watcher never mistakes this app's own write for an outside edit.
+  const filePermit = yield* Semaphore.make(1);
+
+  const publishExternalEdit = Effect.gen(function* () {
+    const raw = yield* fileSystem.readFileString(settingsPath);
+    if (raw === (yield* Ref.get(lastContentsRef))) return;
+    const settings = yield* decodeClientSettingsJson(raw);
+    yield* Ref.set(lastContentsRef, raw);
+    yield* broadcastClientSettings(settings);
+  }).pipe(
+    filePermit.withPermit,
+    // A partly written or removed file is not an edit; the next event reads it again.
+    Effect.catchCause((cause) =>
+      Effect.logDebug("Could not apply an outside client settings edit.", cause),
+    ),
+  );
+
+  // Saves replace the file by rename, which ends a watch on the file itself, so watch its directory.
+  yield* fileSystem.watch(path.dirname(settingsPath)).pipe(
+    Stream.filter((event) => path.basename(event.path) === CLIENT_SETTINGS_FILE_NAME),
+    Stream.debounce("100 millis"),
+    Stream.runForEach(() => publishExternalEdit),
+    Effect.tapError((error) => Effect.logDebug("Client settings watch failed; retrying.", error)),
+    // On first launch the directory may not exist yet.
+    Effect.retry({ schedule: Schedule.spaced("5 seconds"), times: 24 }),
+    Effect.catchCause((cause) => Effect.logWarning("Client settings watch stopped.", cause)),
+    Effect.forkScoped,
+  );
 
   return DesktopClientSettings.of({
-    get: readClientSettings(fileSystem, environment.clientSettingsPath).pipe(
+    get: readClientSettings(fileSystem, settingsPath).pipe(
       Effect.withSpan("desktop.clientSettings.get"),
     ),
     set: Effect.fn("desktop.clientSettings.set")(function (settings) {
       return writeClientSettings({
         fileSystem,
         path,
-        settingsPath: environment.clientSettingsPath,
+        settingsPath,
         settings,
-      });
+      }).pipe(
+        Effect.flatMap((contents) => Ref.set(lastContentsRef, contents)),
+        filePermit.withPermit,
+      );
     }),
   });
 });

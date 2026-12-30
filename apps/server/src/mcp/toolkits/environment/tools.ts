@@ -9,12 +9,16 @@ import { HostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
 import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
+  ClientSettingsSchema,
   ServerSettings,
   ServerSettingsPatch,
 } from "@t3tools/contracts/settings";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
+import * as ServerConfig from "../../../config.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -99,6 +103,34 @@ const EnvironmentPreferencesTool = Tool.make("t3_environment_preferences_update"
   }),
   success: Schema.Struct(PreferenceFields),
 }).annotate(Tool.Destructive, true);
+const clientSettingsShared = {
+  ...shared,
+  dependencies: [
+    ...shared.dependencies,
+    FileSystem.FileSystem,
+    Path.Path,
+    ServerConfig.ServerConfig,
+  ],
+};
+const ClientSettingsReadTool = Tool.make("t3_client_settings_read", {
+  ...clientSettingsShared,
+  description:
+    "Read the desktop app's client settings saved on this machine, such as load balancing, model presets and appearance.",
+  parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
+  success: ClientSettingsSchema,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+const ClientSettingsUpdateTool = Tool.make("t3_client_settings_update", {
+  ...clientSettingsShared,
+  description:
+    "Update the client settings `t3_client_settings_read` returns. Live full-access or default caller only. Each key in `patch` replaces that setting whole, except `loadBalancingWeights`, which merges per machine. Omitted keys stay.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    patch: Schema.Record(Schema.String, Schema.Unknown),
+  }),
+  success: ClientSettingsSchema,
+}).annotate(Tool.Destructive, true);
 // A secret is never a plain value: settings.json holds plain values as written.
 const McpValueRead = Schema.Union([Schema.String, Schema.Struct({ stored: Schema.Boolean })]);
 const McpValueWrite = Schema.Union([
@@ -157,6 +189,8 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
 export const EnvironmentToolkit = Toolkit.make(
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
+  ClientSettingsReadTool,
+  ClientSettingsUpdateTool,
   McpServersReadTool,
   McpServerUpdateTool,
 );
