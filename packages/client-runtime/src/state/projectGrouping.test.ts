@@ -365,11 +365,14 @@ describe("buildProjectGroups", () => {
     const repo = makeProject("repo", "/work/dev/demo");
     const home = makeProject("home", "/work/dev");
     const remoteHome = makeProject("remote-home", "/srv/dev", { environmentId: remoteId });
-    const roots = new Map<EnvironmentId, string>([[remoteId, "/srv/dev/"]]);
+    const roots = new Map<EnvironmentId, string>([[remoteId, "~/./x/../dev/"]]);
     const pick = (preferredEnvironmentId?: EnvironmentId, projects = [repo, home, remoteHome]) =>
       selectDefaultRootProject({
         projects,
-        defaultRootFor: (environmentId) => roots.get(environmentId),
+        configFor: (environmentId) => ({
+          settings: { defaultProjectRoot: roots.get(environmentId) },
+          homeDirectory: "/srv",
+        }),
         preferredEnvironmentId,
       })?.id;
 

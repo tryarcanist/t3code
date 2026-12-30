@@ -44,9 +44,11 @@ function trimTrailingPathSeparators(value: string): string {
   if (value.length === 0 || isRootPath(value) || /^[a-zA-Z]:$/.test(value)) {
     return value;
   }
-  const trimmed = value.startsWith("/")
-    ? value.replace(/\/+$/g, "")
-    : value.replace(/[\\/]+$/g, "");
+  // A loop, not `/+$`: that pattern backtracks on a long run of separators that does not end the string.
+  const posix = value.startsWith("/");
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === "/" || (!posix && value[end - 1] === "\\"))) end -= 1;
+  const trimmed = value.slice(0, end);
   if (trimmed.length === 0) {
     return value;
   }

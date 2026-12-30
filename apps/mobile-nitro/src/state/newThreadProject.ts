@@ -49,7 +49,7 @@ export function readDefaultRootProject(
   const configs = appAtomRegistry.get(environmentServerConfigsAtom);
   return selectDefaultRootProject({
     projects: appAtomRegistry.get(environmentProjects.projectsAtom),
-    defaultRootFor: (environmentId) => configs.get(environmentId)?.settings.defaultProjectRoot,
+    configFor: (environmentId) => configs.get(environmentId),
     preferredEnvironmentId,
   });
 }

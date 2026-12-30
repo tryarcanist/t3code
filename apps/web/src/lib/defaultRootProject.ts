@@ -16,7 +16,7 @@ export function readDefaultRootProject(
   return (
     selectDefaultRootProject({
       projects,
-      defaultRootFor: (environmentId) => configs.get(environmentId)?.settings?.defaultProjectRoot,
+      configFor: (environmentId) => configs.get(environmentId),
       preferredEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
     }) ?? null
   );

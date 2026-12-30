@@ -98,18 +98,42 @@ export function resolveNewThreadProject<TProject extends EnvironmentProject>(inp
   );
 }
 
+/** `root` as the server stores a project's folder: `~` is `home`, and `.` and `..` are resolved. */
+function resolveDefaultProjectRoot(root: string, home: string | undefined): string {
+  const expanded =
+    home && root === "~" ? home : home && root.startsWith("~/") ? `${home}/${root.slice(2)}` : root;
+  if (!expanded.startsWith("/")) return expanded;
+  const segments: string[] = [];
+  for (const segment of expanded.split("/")) {
+    if (segment === "..") segments.pop();
+    else if (segment !== "" && segment !== ".") segments.push(segment);
+  }
+  return `/${segments.join("/")}`;
+}
+
 /**
  * Fork: the project on its own machine's `defaultProjectRoot`, where a new thread opens when
  * nobody named a project. The preferred machine's wins, else the first machine that has one.
  */
 export function selectDefaultRootProject<TProject extends EnvironmentProject>(input: {
   readonly projects: ReadonlyArray<TProject>;
-  readonly defaultRootFor: (environmentId: EnvironmentId) => string | null | undefined;
+  readonly configFor: (environmentId: EnvironmentId) =>
+    | {
+        readonly settings?: { readonly defaultProjectRoot?: string | undefined } | undefined;
+        readonly homeDirectory?: string | undefined;
+      }
+    | undefined;
   readonly preferredEnvironmentId?: EnvironmentId | null | undefined;
 }): TProject | undefined {
   const candidates = input.projects.filter((project) => {
-    const root = input.defaultRootFor(project.environmentId);
-    return project.archivedAt == null && !!root && findProjectByPath([project], root) !== undefined;
+    const config = input.configFor(project.environmentId);
+    const root = config?.settings?.defaultProjectRoot;
+    return (
+      project.archivedAt == null &&
+      !!root &&
+      findProjectByPath([project], resolveDefaultProjectRoot(root, config?.homeDirectory)) !==
+        undefined
+    );
   });
   return (
     candidates.find((project) => project.environmentId === input.preferredEnvironmentId) ??

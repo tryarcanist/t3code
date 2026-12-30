@@ -109,6 +109,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
     return {
       activeDraftThread,
       activeThread: activeThread ?? undefined,
+      defaultRootProjectRef: readDefaultRootProjectRef(),
       defaultProjectRef:
         readDefaultRootProjectRef() ??
         resolveDefaultProjectRef(
