@@ -19,6 +19,7 @@ import { ChevronDownIcon } from "lucide-react";
 import {
   memo,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -34,6 +35,7 @@ import { readLocalApi } from "~/localApi";
 import { useProjects } from "../../state/entities";
 import { useProjectIconFallbacks } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
+import { subscribeThreadRename } from "../../threadRenameBus";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { primaryServerKeybindingsAtom } from "../../state/server";
@@ -48,6 +50,7 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { observeResize } from "~/lib/observeResize";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -104,6 +107,7 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const ownerWindow = useOwnerWindow();
   const m = useMessages();
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -195,19 +199,35 @@ export const ChatHeader = memo(function ChatHeader({
   ]);
   const renameCommittedRef = useRef(false);
   const titleButtonRef = useRef<HTMLButtonElement>(null);
-  const startRename = () => {
+  const startRename = (): boolean => {
     if (
       !isServerThread ||
       !readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)
     )
-      return;
+      return false;
     renameCommittedRef.current = false;
     setRenaming({
       environmentId: activeThreadEnvironmentId,
       threadId: activeThreadId,
       title: activeThreadTitle,
     });
+    return true;
   };
+  const handleRenameRequest = useEffectEvent((): boolean => {
+    if (isRenamingTitle) return false;
+    if (
+      titleButtonRef.current === null ||
+      titleButtonRef.current.closest("[inert], [data-chat-column-maximized-away='true']") !== null
+    ) {
+      return false;
+    }
+    return startRename();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listener for the rename shortcut's request to edit this thread's title
+  useEffect(() => {
+    if (!isServerThread) return;
+    return subscribeThreadRename(activeThreadRef, handleRenameRequest, ownerWindow);
+  }, [activeThreadRef, isServerThread, ownerWindow]);
   const closeRename = () => {
     flushSync(() => setRenaming(null));
     titleButtonRef.current?.focus({ preventScroll: true });

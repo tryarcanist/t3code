@@ -62,6 +62,7 @@ import { getClientSettings } from "../../hooks/useSettings";
 import { eventDocument, useOwnerWindow } from "../../lib/ownerWindow";
 import { popOutThread, useReturnToMainWindow } from "../../threadPopoutActions";
 import { threadPopoutsSupported } from "../../threadPopoutStore";
+import { requestThreadRename } from "../../threadRenameBus";
 import { composerDraftHasUserContent, useComposerDraftStore } from "../../composerDraftStore";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "~/state/session";
 import { readLinkedThreadOpen } from "../../state/linkedThreadView";
@@ -852,6 +853,15 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         const toast = titleRegenerationToast([result], messages);
         if (toast) toastManager.add(toast);
       });
+    },
+    "thread.rename": ({ event }) => {
+      if (event.isComposing || event.keyCode === 229) return false;
+      if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return false;
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+      if (!activeThreadShell || !activeThreadRef) return false;
+      if (event.repeat) return false;
+      return requestThreadRename(activeThreadRef, eventDocument(event).defaultView ?? window);
     },
   } satisfies ChatShortcutCommands;
   return {
