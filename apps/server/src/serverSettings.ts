@@ -387,11 +387,17 @@ function applyProjectSettingsOverridesUpdate(
   projectId: ProjectId,
   update: (current: ProjectSettingsOverrides | undefined) => ProjectSettingsOverrides,
 ): ServerSettings {
+  const nextEntry = update(settings.projectSettingsOverrides[projectId]);
+  if (Object.keys(nextEntry).length === 0) {
+    if (!Object.hasOwn(settings.projectSettingsOverrides, projectId)) return settings;
+    const { [projectId]: _removed, ...rest } = settings.projectSettingsOverrides;
+    return { ...settings, projectSettingsOverrides: rest };
+  }
   return {
     ...settings,
     projectSettingsOverrides: {
       ...settings.projectSettingsOverrides,
-      [projectId]: update(settings.projectSettingsOverrides[projectId]),
+      [projectId]: nextEntry,
     },
   };
 }

@@ -8,6 +8,7 @@ import {
   SecretRef,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
@@ -16,6 +17,7 @@ import { resolveDefaultDesktopSettings } from "@t3tools/shared/desktopSettingsFi
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import type * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import packageJson from "../../../../package.json" with { type: "json" };
@@ -23,10 +25,12 @@ import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
+import * as ManagedPolicy from "../../../policy/ManagedPolicy.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as NativeTelemetryClient from "../../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
+import { SECRET_REDACTED } from "../../../settingsSecrets.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpSignInNotices from "../../McpSignInNotices.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -106,6 +110,8 @@ const layerEnvironment = (
   overrides: {
     readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
     readonly settings?: Partial<ServerSettings>;
+    /** Runs on the real settings service: the test one does not enforce locks. */
+    readonly managedPolicy?: ManagedPolicyDocument;
   } = {},
 ) => {
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
@@ -133,12 +139,19 @@ const layerEnvironment = (
             }),
           ),
         ).pipe(Layer.provideMerge(layerSupport));
+  const layerServices =
+    overrides.managedPolicy === undefined
+      ? layerSecrets
+      : Settings.layer.pipe(
+          Layer.provide(ManagedPolicy.layerTest(overrides.managedPolicy)),
+          Layer.provideMerge(layerSecrets),
+        );
   const layerSignIn = Layer.merge(
-    layerSecrets,
+    layerServices,
     Layer.fresh(McpSignIn.layer).pipe(
       Layer.provide(McpSignInNotices.layer),
       Layer.provide(McpProviderSessions.layer),
-      Layer.provide(layerSecrets),
+      Layer.provide(layerServices),
     ),
   );
 
@@ -336,6 +349,216 @@ it.effect("t3_mcp_server_update sets how a command server starts, in its own sco
       eager: false,
     });
   }).pipe(Effect.provide(layerEnvironment())),
+);
+
+const readServerSettings = Effect.fnUntraced(function* (input: {
+  readonly projectId?: ProjectId;
+  readonly key?: string;
+}) {
+  const toolkit = yield* EnvironmentToolkit;
+  const result = yield* toolkit
+    .handle("t3_server_settings_read", input)
+    .pipe(Stream.unwrap, Stream.runCollect);
+  return result.at(-1)?.result;
+});
+
+const updateServerSettings = Effect.fnUntraced(function* (input: {
+  readonly projectId?: ProjectId;
+  readonly patch?: Readonly<Record<string, Schema.Json>>;
+  readonly unsetKeys?: ReadonlyArray<string>;
+}) {
+  const toolkit = yield* EnvironmentToolkit;
+  const result = yield* toolkit
+    .handle("t3_server_settings_update", input)
+    .pipe(Stream.unwrap, Stream.runCollect);
+  return result.at(-1)?.result;
+});
+
+it.effect("t3_server_settings_read returns every setting or one key", () =>
+  Effect.gen(function* () {
+    expect(yield* readServerSettings({})).toMatchObject({
+      defaultAutoPull: true,
+      projectSettingsOverrides: {},
+    });
+    expect(yield* readServerSettings({ key: "defaultAutoPull" })).toEqual({
+      defaultAutoPull: true,
+    });
+    expect(yield* readServerSettings({ key: "defaultAutoPul" })).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("defaultAutoPul"),
+    });
+  }).pipe(Effect.provide(layerEnvironment({ settings: { defaultAutoPull: true } }))),
+);
+
+it.effect("t3_server_settings_update saves settings and refuses what it cannot apply", () =>
+  Effect.gen(function* () {
+    const settings = yield* Settings.ServerSettingsService;
+    const usageModelFilter = { exclude: [{ provider: "codex", model: "gpt-5" }] };
+    expect(
+      yield* updateServerSettings({ patch: { defaultAutoPull: true, usageModelFilter } }),
+    ).toMatchObject({ defaultAutoPull: true, usageModelFilter });
+    const saved = yield* settings.getSettings;
+    expect(saved).toMatchObject({ defaultAutoPull: true, usageModelFilter });
+
+    for (const input of [
+      { patch: { defaultAutoPull: false, defaultAutoPul: false } },
+      { patch: { defaultAutoPull: "no" } },
+      { patch: { defaultAutoPull: false }, unsetKeys: ["defaultAutoPull"] },
+      {},
+    ]) {
+      expect(yield* updateServerSettings(input)).toMatchObject({ code: "invalid_request" });
+    }
+    expect(yield* settings.getSettings).toEqual(saved);
+  }).pipe(Effect.provide(layerEnvironment())),
+);
+
+it.effect("server settings tools read, set and unset one project's overrides", () =>
+  Effect.gen(function* () {
+    const settings = yield* Settings.ServerSettingsService;
+    expect(
+      yield* updateServerSettings({
+        projectId,
+        patch: { defaultAutoPull: true, defaultThreadEnvMode: "worktree" },
+      }),
+    ).toEqual({ defaultAutoPull: true, defaultThreadEnvMode: "worktree" });
+    expect(yield* updateServerSettings({ projectId, unsetKeys: ["defaultAutoPull"] })).toEqual({
+      defaultThreadEnvMode: "worktree",
+    });
+    expect(yield* readServerSettings({ projectId })).toEqual({ defaultThreadEnvMode: "worktree" });
+    // Inherited reads as absent; `null` is an override of its own.
+    const key = "sidebarAutoSettleAfterDays";
+    expect(yield* readServerSettings({ projectId, key })).toEqual({});
+    yield* updateServerSettings({ projectId, patch: { [key]: null } });
+    expect(yield* readServerSettings({ projectId, key })).toEqual({ [key]: null });
+    yield* updateServerSettings({ projectId, unsetKeys: [key] });
+
+    const missing = ProjectId.make("project:missing");
+    const refused = [
+      yield* updateServerSettings({ projectId, patch: { environmentName: "Mine" } }),
+      yield* updateServerSettings({ projectId, unsetKeys: ["environmentName"] }),
+      yield* updateServerSettings({ projectId }),
+      yield* updateServerSettings({ projectId: missing, patch: { defaultAutoPull: true } }),
+      yield* updateServerSettings({
+        patch: { projectSettingsOverrides: { [missing]: { defaultAutoPull: true } } },
+      }),
+      yield* updateServerSettings({ patch: { projectAutoPullOverrides: { [missing]: true } } }),
+      yield* updateServerSettings({
+        patch: {
+          setProjectMcpServer: { projectId: missing, name: "docs", server: { enabled: false } },
+        },
+      }),
+      yield* readServerSettings({ projectId, key: "environmentName" }),
+      yield* readServerSettings({ projectId: missing }),
+    ];
+    for (const result of refused) expect(result).toMatchObject({ code: "invalid_request" });
+    expect((yield* settings.getSettings).projectSettingsOverrides).toEqual({
+      [projectId]: { defaultThreadEnvMode: "worktree" },
+    });
+  }).pipe(Effect.provide(layerEnvironment())),
+);
+
+it.effect("t3_server_settings_update refuses keys with their own guarded path", () =>
+  Effect.gen(function* () {
+    const settings = yield* Settings.ServerSettingsService;
+    const before = yield* settings.getSettings;
+    const patches: Readonly<Record<string, Schema.Json>> = {
+      rememberCodexMcpToolApproval: {
+        projectId,
+        instanceId: "codex",
+        server: "t3-code",
+        tool: "t3_server_settings_update",
+      },
+      telemetryTier: "off",
+    };
+    for (const [key, value] of Object.entries(patches)) {
+      expect(yield* updateServerSettings({ patch: { [key]: value } })).toMatchObject({
+        code: "invalid_request",
+        message: `"${key}" is not a changeable server setting.`,
+      });
+    }
+    expect(yield* settings.getSettings).toEqual(before);
+  }).pipe(Effect.provide(layerEnvironment())),
+);
+
+it.effect("a mistyped provider override key keeps the project's saved switch", () =>
+  Effect.gen(function* () {
+    const settings = yield* Settings.ServerSettingsService;
+    const providerInstances = { codex: { enabled: false } };
+    yield* updateServerSettings({ projectId, patch: { providerInstances } });
+    expect(
+      yield* updateServerSettings({
+        projectId,
+        patch: { providerInstances: { codex: { enabld: true } } },
+      }),
+    ).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("enabld"),
+    });
+    expect((yield* settings.getSettings).projectSettingsOverrides[projectId]).toEqual({
+      providerInstances,
+    });
+  }).pipe(Effect.provide(layerEnvironment())),
+);
+
+it.effect("server settings tools never show a saved secret", () =>
+  Effect.gen(function* () {
+    const settings = yield* Settings.ServerSettingsService;
+    const updated = yield* updateServerSettings({
+      patch: { cloudSpeechCredentials: { openai: "sk-plaintext" } },
+    });
+    const read = yield* readServerSettings({ key: "cloudSpeechCredentials" });
+    for (const result of [updated, read]) {
+      expect(result).toMatchObject({ cloudSpeechCredentials: { openai: SECRET_REDACTED } });
+      expect(JSON.stringify(result)).not.toContain("sk-plaintext");
+    }
+    expect((yield* settings.getSettings).cloudSpeechCredentials.openai).toBe("sk-plaintext");
+  }).pipe(Effect.provide(layerEnvironment())),
+);
+
+it.effect("t3_server_settings_update refuses a setting a managed policy locks", () =>
+  Effect.gen(function* () {
+    const settings = yield* Settings.ServerSettingsService;
+    expect(
+      yield* updateServerSettings({
+        patch: { enableAgentDeviceAccess: true, defaultAutoPull: true },
+      }),
+    ).toMatchObject({
+      code: "invalid_request",
+      message: "enableAgentDeviceAccess is managed by Example Corp and cannot be changed.",
+    });
+    expect(yield* settings.getSettings).toMatchObject({
+      enableAgentDeviceAccess: false,
+      defaultAutoPull: false,
+    });
+  }).pipe(
+    Effect.provide(
+      layerEnvironment({
+        managedPolicy: {
+          schemaVersion: 1,
+          organization: "Example Corp",
+          settings: { enableAgentDeviceAccess: { value: false, locked: true } },
+        },
+      }),
+    ),
+  ),
+);
+
+it.effect("t3_server_settings_update says why a secret provider was refused", () =>
+  Effect.gen(function* () {
+    expect(
+      yield* updateServerSettings({
+        patch: { secretProviders: { vault: { kind: "unsupported", label: "Vault", config: {} } } },
+      }),
+    ).toMatchObject({
+      code: "invalid_request",
+      message: "Unsupported secret provider kind: unsupported.",
+    });
+  }).pipe(
+    // A policy that locks nothing still selects the real settings service, which checks kinds.
+    Effect.provide(
+      layerEnvironment({ managedPolicy: { schemaVersion: 1, organization: "Example Corp" } }),
+    ),
+  ),
 );
 
 it("preferences cuts writing-style instructions at a whole grapheme", () => {

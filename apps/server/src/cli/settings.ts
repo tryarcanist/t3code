@@ -1,4 +1,9 @@
-import { ClientSettingsSchema, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import {
+  ClientSettingsSchema,
+  DEFAULT_CLIENT_SETTINGS,
+  ServerSettings,
+} from "@t3tools/contracts/settings";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import {
   CLIENT_SETTINGS_FILE_NAME,
@@ -8,15 +13,30 @@ import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJso
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
+import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Argument from "effect/cli/Argument";
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 
-import { baseDirFlag } from "./config.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSettingsModule from "../serverSettings.ts";
+import {
+  patchServerSettingsEncoded,
+  readServerSettingsEncoded,
+  ServerSettingsInvalidError,
+  updateProjectSettingsOverridesEncoded,
+} from "../serverSettingsAccess.ts";
+import { baseDirFlag, resolveCliAuthConfig } from "./config.ts";
 import { resolveSettingsPaths } from "./theme.ts";
 
 const SettingsPatch = Schema.Record(Schema.String, Schema.Unknown);
@@ -195,7 +215,165 @@ const settingsPatchCommand = Command.make("patch", {
   ),
 );
 
+/** Goes through the settings service, so policy locks and the secret store apply with no server running. */
+const runWithServerSettings = Effect.fn("ServerSettings.runWithService")(function* <A, E>(
+  baseDir: Option.Option<string>,
+  run: (settings: ServerSettingsModule.ServerSettingsService["Service"]) => Effect.Effect<A, E>,
+) {
+  const logLevel = yield* GlobalFlag.LogLevel;
+  const path = yield* Path.Path;
+  const { settingsPath } = yield* resolveSettingsPaths(baseDir);
+  // Use the state folder found above: `VITE_DEV_SERVER_URL` alone must not select `dev`.
+  const stateDir = path.dirname(settingsPath);
+  const isDev = path.basename(stateDir) === "dev";
+  const derivedPaths = yield* ServerConfig.deriveServerPaths(
+    path.dirname(stateDir),
+    isDev ? new URL("http://localhost") : undefined,
+    { baseDirIsExplicit: !isDev },
+  );
+  const config = yield* resolveCliAuthConfig({ baseDir }, logLevel, {
+    quietLogs: true,
+    prepareDirectories: false,
+  });
+  yield* ServerConfig.ensureServerDirectories(derivedPaths);
+  return yield* ServerSettingsModule.ServerSettingsService.pipe(
+    Effect.flatMap(run),
+    Effect.provide(
+      ServerSettingsModule.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ServerSecretStore.layer,
+            SqlitePersistence.layerCliConfig,
+            ManagedPolicy.layer,
+          ),
+        ),
+        Layer.provide(ServerConfig.layer({ ...config, ...derivedPaths })),
+        Layer.provide(Layer.succeed(References.MinimumLogLevel, "Error")),
+      ),
+    ),
+  );
+});
+
+const printJson = (value: unknown) => encodeOutputJson(value).pipe(Effect.flatMap(Console.log));
+
+const projectFlag = Flag.String("project").pipe(Flag.withSchema(ProjectId));
+const optionalProjectFlag = projectFlag.pipe(
+  Flag.withDescription("Use this project's overrides instead, by project id."),
+  Flag.optional,
+);
+
+const serverGetCommand = Command.make("get", {
+  baseDir: baseDirFlag,
+  project: optionalProjectFlag,
+  key: Argument.String("key").pipe(
+    Argument.withDescription("The setting to print. Leave it out to print them all."),
+    Argument.optional,
+  ),
+}).pipe(
+  Command.withDescription("Print server settings as JSON, with saved credentials hidden."),
+  Command.withHandler((flags) =>
+    runWithServerSettings(flags.baseDir, (settings) =>
+      readServerSettingsEncoded(settings, {
+        ...(Option.isSome(flags.project) ? { projectId: flags.project.value } : {}),
+        ...(Option.isSome(flags.key) ? { key: flags.key.value } : {}),
+      }),
+    ).pipe(
+      Effect.flatMap(({ value }) => printJson(value)),
+      Effect.mapError(asUserError),
+    ),
+  ),
+);
+
+const serverSetCommand = Command.make("set", {
+  baseDir: baseDirFlag,
+  project: optionalProjectFlag,
+  key: Argument.String("key").pipe(Argument.withDescription("The setting to change.")),
+  value: Argument.String("value").pipe(
+    Argument.withDescription("The new value as JSON. Anything else is saved as text."),
+  ),
+}).pipe(
+  Command.withDescription("Change one server setting and print its new value."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const { key, project } = flags;
+      const patch = { [key]: Option.getOrElse(decodeValueJson(flags.value), () => flags.value) };
+      const encoded = yield* runWithServerSettings(flags.baseDir, (settings) =>
+        Option.isSome(project)
+          ? updateProjectSettingsOverridesEncoded(settings, project.value, { patch })
+          : patchServerSettingsEncoded(settings, patch),
+      );
+      // Some patch keys are actions, such as `setModelFavorites`, with no setting of that name.
+      const printsKey = Option.isSome(project) || Object.hasOwn(ServerSettings.fields, key);
+      yield* printJson(printsKey ? (encoded[key] ?? null) : encoded);
+    }).pipe(Effect.mapError(asUserError)),
+  ),
+);
+
+const serverPatchCommand = Command.make("patch", {
+  baseDir: baseDirFlag,
+  project: optionalProjectFlag,
+  json: Argument.String("json").pipe(
+    Argument.withDescription("A JSON object of the settings to change."),
+  ),
+}).pipe(
+  Command.withDescription("Change several server settings and print them all."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const { project } = flags;
+      const patch = yield* decodePatchJson(flags.json).pipe(
+        Effect.mapError(
+          (cause) => new ServerSettingsInvalidError({ detail: "give a JSON object.", cause }),
+        ),
+      );
+      yield* printJson(
+        yield* runWithServerSettings(flags.baseDir, (settings) =>
+          Option.isSome(project)
+            ? updateProjectSettingsOverridesEncoded(settings, project.value, { patch })
+            : patchServerSettingsEncoded(settings, patch),
+        ),
+      );
+    }).pipe(Effect.mapError(asUserError)),
+  ),
+);
+
+const serverUnsetCommand = Command.make("unset", {
+  baseDir: baseDirFlag,
+  project: projectFlag.pipe(Flag.withDescription("The project's id.")),
+  key: Argument.String("key").pipe(
+    Argument.withDescription("The override to remove. Leave it out to remove them all."),
+    Argument.optional,
+  ),
+}).pipe(
+  Command.withDescription(
+    "Remove a project's overrides, so it follows the server settings, and print those left.",
+  ),
+  Command.withHandler((flags) =>
+    runWithServerSettings(flags.baseDir, (settings) =>
+      updateProjectSettingsOverridesEncoded(
+        settings,
+        flags.project,
+        Option.isSome(flags.key) ? { unsetKeys: [flags.key.value] } : { clearAll: true },
+      ),
+    ).pipe(Effect.flatMap(printJson), Effect.mapError(asUserError)),
+  ),
+);
+
+const settingsServerCommand = Command.make("server").pipe(
+  Command.withDescription("Read and change server settings and their per-project overrides."),
+  Command.withSubcommands([
+    serverGetCommand,
+    serverSetCommand,
+    serverPatchCommand,
+    serverUnsetCommand,
+  ]),
+);
+
 export const settingsCommand = Command.make("settings").pipe(
-  Command.withDescription("Read and change this machine's client settings."),
-  Command.withSubcommands([settingsGetCommand, settingsSetCommand, settingsPatchCommand]),
+  Command.withDescription("Read and change client and server settings."),
+  Command.withSubcommands([
+    settingsGetCommand,
+    settingsSetCommand,
+    settingsPatchCommand,
+    settingsServerCommand,
+  ]),
 );

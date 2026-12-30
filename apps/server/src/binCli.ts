@@ -312,7 +312,7 @@ function makeSubcommandEntries(
     },
     {
       name: "settings",
-      description: "Read and change this machine's client settings.",
+      description: "Read and change client and server settings.",
       load: () => import("./cli/settings.ts").then((m) => m.settingsCommand),
     },
     {
