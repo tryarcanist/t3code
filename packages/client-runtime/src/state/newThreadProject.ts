@@ -1,4 +1,4 @@
-import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { isManagedDriverAllowed } from "@t3tools/contracts/managedPolicy";
 import { isProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
@@ -11,6 +11,7 @@ import {
   selectGroupDefaultProject,
   type ProjectGroupingSettings,
 } from "./projectGrouping.ts";
+import { findProjectByPath } from "./projects.ts";
 import { isProviderSnapshotPickerReady } from "./providerInstanceDisplay.ts";
 
 type ProviderSettings = Pick<
@@ -94,5 +95,48 @@ export function resolveNewThreadProject<TProject extends EnvironmentProject>(inp
       (candidate) => deriveLogicalProjectKeyFromSettings(candidate, settings) === groupKey,
     ),
     hasReadyProvider,
+  );
+}
+
+/** `root` as the server stores a project's folder: `~` is `home`, and `.` and `..` are resolved. */
+function resolveDefaultProjectRoot(root: string, home: string | undefined): string {
+  const expanded =
+    home && root === "~" ? home : home && root.startsWith("~/") ? `${home}/${root.slice(2)}` : root;
+  if (!expanded.startsWith("/")) return expanded;
+  const segments: string[] = [];
+  for (const segment of expanded.split("/")) {
+    if (segment === "..") segments.pop();
+    else if (segment !== "" && segment !== ".") segments.push(segment);
+  }
+  return `/${segments.join("/")}`;
+}
+
+/**
+ * Fork: the project on its own machine's `defaultProjectRoot`, where a new thread opens when
+ * nobody named a project. The preferred machine's wins, else the first machine that has one.
+ */
+export function selectDefaultRootProject<TProject extends EnvironmentProject>(input: {
+  readonly projects: ReadonlyArray<TProject>;
+  readonly configFor: (environmentId: EnvironmentId) =>
+    | {
+        readonly settings?: { readonly defaultProjectRoot?: string | undefined } | undefined;
+        readonly homeDirectory?: string | undefined;
+      }
+    | undefined;
+  readonly preferredEnvironmentId?: EnvironmentId | null | undefined;
+}): TProject | undefined {
+  const candidates = input.projects.filter((project) => {
+    const config = input.configFor(project.environmentId);
+    const root = config?.settings?.defaultProjectRoot;
+    return (
+      project.archivedAt == null &&
+      !!root &&
+      findProjectByPath([project], resolveDefaultProjectRoot(root, config?.homeDirectory)) !==
+        undefined
+    );
+  });
+  return (
+    candidates.find((project) => project.environmentId === input.preferredEnvironmentId) ??
+    candidates[0]
   );
 }

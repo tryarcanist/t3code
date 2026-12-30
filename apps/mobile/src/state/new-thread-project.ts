@@ -1,6 +1,7 @@
 import {
   projectHasReadyProvider,
   resolveNewThreadProject,
+  selectDefaultRootProject,
 } from "@t3tools/client-runtime/state/new-thread-project";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -28,4 +29,19 @@ export function readNewThreadProject(project: EnvironmentProject): EnvironmentPr
         id,
       ),
   });
+}
+
+/** Fork: the project on a machine's `defaultProjectRoot` setting, which new threads open on. */
+export function readDefaultRootProject(): EnvironmentProject | undefined {
+  const configs = appAtomRegistry.get(environmentServerConfigsAtom);
+  return selectDefaultRootProject({
+    projects: appAtomRegistry.get(environmentProjects.projectsAtom),
+    configFor: (environmentId) => configs.get(environmentId),
+  });
+}
+
+/** `readDefaultRootProject` in the shape of the saved last project, which it replaces. */
+export function readDefaultRootThreadProject() {
+  const project = readDefaultRootProject();
+  return project && { environmentId: project.environmentId, projectId: project.id };
 }

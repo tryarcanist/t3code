@@ -1,6 +1,7 @@
 import {
   projectHasReadyProvider,
   resolveNewThreadProject,
+  selectDefaultRootProject,
 } from "@t3tools/client-runtime/state/new-thread-project";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type {
@@ -38,6 +39,18 @@ export function readNewThreadProject(project: EnvironmentProject): EnvironmentPr
         configs.get(environmentId),
         id,
       ),
+  });
+}
+
+/** Fork: the project on a machine's `defaultProjectRoot` setting, which new threads open on. */
+export function readDefaultRootProject(
+  preferredEnvironmentId?: EnvironmentId | null,
+): EnvironmentProject | undefined {
+  const configs = appAtomRegistry.get(environmentServerConfigsAtom);
+  return selectDefaultRootProject({
+    projects: appAtomRegistry.get(environmentProjects.projectsAtom),
+    configFor: (environmentId) => configs.get(environmentId),
+    preferredEnvironmentId,
   });
 }
 

@@ -50,6 +50,7 @@ import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaul
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
+import { readDefaultRootProjectRef } from "../lib/defaultRootProject";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { getClientSettings, useClientSettings } from "./useSettings";
@@ -526,13 +527,18 @@ export function useHandleNewThread() {
   const projects = useProjects();
   const handleNewThread = useNewThreadHandler();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
-  const defaultProjectRef = resolveDefaultProjectRef(
-    projects,
-    projectOrder,
-    lastUsedProjectKey,
-    defaultProjectFallbackReady,
-    groupingSettings,
-  );
+  // Fork: a machine's default project wins over the last used one. Subscribed, so it follows the
+  // machine's settings as they load.
+  useAtomValue(environmentServerConfigsAtom);
+  const defaultProjectRef =
+    readDefaultRootProjectRef() ??
+    resolveDefaultProjectRef(
+      projects,
+      projectOrder,
+      lastUsedProjectKey,
+      defaultProjectFallbackReady,
+      groupingSettings,
+    );
 
   return {
     activeDraftThread,

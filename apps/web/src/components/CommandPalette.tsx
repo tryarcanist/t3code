@@ -176,6 +176,7 @@ import {
   startNewThreadFromContext,
   threadHasStarted,
 } from "../lib/chatThreadActions";
+import { readDefaultRootProject, readDefaultRootProjectRef } from "../lib/defaultRootProject";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import {
   appendBrowsePathSegment,
@@ -1561,7 +1562,9 @@ function OpenCommandPaletteDialog(props: {
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
   if (projects.length > 0) {
+    // Fork: a machine's default project is where "New thread" opens, so it is the one named.
     const activeProjectTitle =
+      readDefaultRootProject()?.title ??
       projectPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
       currentProject?.title ??
       null;
@@ -1587,6 +1590,7 @@ function OpenCommandPaletteDialog(props: {
             activeDraftThread,
             activeThread: activeThread ?? undefined,
             defaultProjectRef,
+            defaultRootProjectRef: readDefaultRootProjectRef(),
             handleNewThread: (ref) => handleNewThread(readNewThreadProjectRef(ref)),
           });
         },
@@ -1629,6 +1633,7 @@ function OpenCommandPaletteDialog(props: {
             activeDraftThread,
             activeThread: activeThread ?? undefined,
             defaultProjectRef,
+            defaultRootProjectRef: readDefaultRootProjectRef(),
             handleNewThread: (ref) =>
               handleNewThread(readNewThreadProjectRef(ref), { modelSelection }),
           });

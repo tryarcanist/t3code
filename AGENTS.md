@@ -7,6 +7,7 @@ This repo is Arcanist's fork of `pingdotgg/t3code`.
 - Sync upstream: `scripts/fork/sync-upstream.sh` merges `upstream/main` into fork `main`, so fleet clones fast-forward. On conflicts it lists the files and pushes nothing.
 - Build and install the local server: `scripts/fork/install-server.sh`.
 - Build the Pro desktop app: `scripts/fork/install-desktop.sh --stage-only`. Use `--swap --yes` only after confirming with Josiah: swapping restarts running threads. The script unsets `T3CODE_DESKTOP_UPDATE_REPOSITORY` and `GITHUB_REPOSITORY`, so the build has no `app-update.yml` and stock auto-update stays off.
+- New threads open on one folder per machine: `defaultProjectRoot` in that machine's `~/.t3/userdata/settings.json` names it (`~/Desktop/dev`, or `~/dev` on `agents-1`; `~` and dot segments are resolved), and the folder must be a project there (`t3 project add`). It wins over the last used project, the sidebar's scope and the open thread. Empty turns it off.
 - Update every machine to fork `main`: `scripts/fork/update-fleet.sh`. Add `--swap-pro` to also swap the Pro desktop app and its background server.
 
 # T3 Code

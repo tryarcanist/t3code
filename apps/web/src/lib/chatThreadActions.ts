@@ -31,6 +31,8 @@ export interface ChatThreadActionContext {
   readonly activeDraftThread: ThreadContextLike | null;
   readonly activeThread: ThreadContextLike | undefined;
   readonly defaultProjectRef: ScopedProjectRef | null;
+  /** Fork: a machine's default project, which wins over the open thread's project. */
+  readonly defaultRootProjectRef?: ScopedProjectRef | null;
   readonly handleNewThread: NewThreadHandler;
 }
 
@@ -101,7 +103,7 @@ export function resolveThreadActionProjectRef(
 export async function startNewThreadFromContext(
   context: ChatThreadActionContext,
 ): Promise<boolean> {
-  const projectRef = resolveThreadActionProjectRef(context);
+  const projectRef = context.defaultRootProjectRef ?? resolveThreadActionProjectRef(context);
   if (!projectRef) {
     return false;
   }

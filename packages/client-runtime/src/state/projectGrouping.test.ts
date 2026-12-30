@@ -8,7 +8,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentProject } from "./models.ts";
 import { chooseLoadBalancedEnvironment } from "../load-balancing.ts";
-import { projectHasReadyProvider, resolveNewThreadProject } from "./newThreadProject.ts";
+import {
+  projectHasReadyProvider,
+  resolveNewThreadProject,
+  selectDefaultRootProject,
+} from "./newThreadProject.ts";
 import {
   buildProjectGroups,
   derivePhysicalProjectKey,
@@ -354,6 +358,32 @@ describe("buildProjectGroups", () => {
       "remote-root",
     );
     expect(resolveGroupDefaultProject(archivedTool, all, settings("separate")).id).toBe("old-tool");
+  });
+
+  it("opens new threads on the project a machine's default folder names", () => {
+    const remoteId = EnvironmentId.make("remote");
+    const repo = makeProject("repo", "/work/dev/demo");
+    const home = makeProject("home", "/work/dev");
+    const remoteHome = makeProject("remote-home", "/srv/dev", { environmentId: remoteId });
+    const roots = new Map<EnvironmentId, string>([[remoteId, "~/./x/../dev/"]]);
+    const pick = (preferredEnvironmentId?: EnvironmentId, projects = [repo, home, remoteHome]) =>
+      selectDefaultRootProject({
+        projects,
+        configFor: (environmentId) => ({
+          settings: { defaultProjectRoot: roots.get(environmentId) },
+          homeDirectory: "/srv",
+        }),
+        preferredEnvironmentId,
+      })?.id;
+
+    // A machine with no default folder offers nothing, whatever its projects.
+    expect(pick(home.environmentId)).toBe("remote-home");
+    roots.set(home.environmentId, "/work/dev");
+    expect(pick(home.environmentId)).toBe("home");
+    expect(pick(remoteId)).toBe("remote-home");
+    expect(pick(undefined, [repo, { ...home, archivedAt: "2026-04-01T00:00:00.000Z" }])).toBe(
+      undefined,
+    );
   });
 
   it("moves a new thread off a machine only once none of its providers can run it", () => {
