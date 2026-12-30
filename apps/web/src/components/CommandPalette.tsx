@@ -176,6 +176,7 @@ import {
   startNewThreadFromContext,
   threadHasStarted,
 } from "../lib/chatThreadActions";
+import { readDefaultRootProjectRef } from "../lib/defaultRootProject";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import {
   appendBrowsePathSegment,
@@ -750,7 +751,8 @@ function OpenCommandPaletteDialog(props: {
   );
   const projectPickerEntries = buildSidebarProjectPickerEntries({
     groups: pickableProjectGroups(projectGroups),
-    preferredProjectRef: contextualProjectRef,
+    // Fork: a machine's default project is where "New thread" opens, so it is the one named.
+    preferredProjectRef: readDefaultRootProjectRef() ?? contextualProjectRef,
     hasReadyProvider: ({ environmentId, id }) => {
       const providers = providersByEnvironment.get(environmentId);
       return projectHasReadyProvider(
@@ -1587,6 +1589,7 @@ function OpenCommandPaletteDialog(props: {
             activeDraftThread,
             activeThread: activeThread ?? undefined,
             defaultProjectRef,
+            defaultRootProjectRef: readDefaultRootProjectRef(),
             handleNewThread: (ref) => handleNewThread(readNewThreadProjectRef(ref)),
           });
         },
@@ -1629,6 +1632,7 @@ function OpenCommandPaletteDialog(props: {
             activeDraftThread,
             activeThread: activeThread ?? undefined,
             defaultProjectRef,
+            defaultRootProjectRef: readDefaultRootProjectRef(),
             handleNewThread: (ref) =>
               handleNewThread(readNewThreadProjectRef(ref), { modelSelection }),
           });

@@ -24,6 +24,7 @@ import {
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
+import { readDefaultRootProjectRef } from "../lib/defaultRootProject";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { findModelPresetByCommand } from "@t3tools/client-runtime/model-presets";
 import {
@@ -108,13 +109,15 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
     return {
       activeDraftThread,
       activeThread: activeThread ?? undefined,
-      defaultProjectRef: resolveDefaultProjectRef(
-        readProjects(),
-        useUiStateStore.getState().projectOrder,
-        lastUsedProjectKey,
-        appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
-        selectProjectGroupingSettings(getClientSettings()),
-      ),
+      defaultProjectRef:
+        readDefaultRootProjectRef() ??
+        resolveDefaultProjectRef(
+          readProjects(),
+          useUiStateStore.getState().projectOrder,
+          lastUsedProjectKey,
+          appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
+          selectProjectGroupingSettings(getClientSettings()),
+        ),
       handleNewThread: (ref: ScopedProjectRef) => openNewThread(ref, options),
     };
   };
@@ -165,16 +168,19 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
     const { activeThread, activeDraftThread } = readThreadContext();
     const visibleGroups = pickableProjectGroups(groups);
     const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
-    const scopedProjectRef = resolveScopedNewThreadProjectRef({
-      shiftKey: false,
-      scopedProjectGroups:
-        hasEnvironmentFilter && visibleGroups.length === 1
-          ? visibleGroups
-          : settings.boringSidebarEnabled
-            ? []
-            : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
-      viewed: activeThread ?? activeDraftThread,
-    });
+    // Fork: a machine's default project wins over the sidebar's scope and the open thread.
+    const scopedProjectRef =
+      readDefaultRootProjectRef() ??
+      resolveScopedNewThreadProjectRef({
+        shiftKey: false,
+        scopedProjectGroups:
+          hasEnvironmentFilter && visibleGroups.length === 1
+            ? visibleGroups
+            : settings.boringSidebarEnabled
+              ? []
+              : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
+        viewed: activeThread ?? activeDraftThread,
+      });
     if (scopedProjectRef) {
       claim(event);
       void openNewThread(scopedProjectRef, options);

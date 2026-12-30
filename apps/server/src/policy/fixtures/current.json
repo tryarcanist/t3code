@@ -27,6 +27,7 @@
     "defaultAppearanceSetAt": { "value": "", "locked": true },
     "defaultAutoPull": { "value": false, "locked": true },
     "defaultModelSelection": { "value": null, "locked": true },
+    "defaultProjectRoot": { "value": "", "locked": true },
     "defaultProjectScripts": { "value": [], "locked": true },
     "defaultRuntimeMode": { "value": "approval-required", "locked": true },
     "defaultSidebarRowLayout": { "value": {}, "locked": true },

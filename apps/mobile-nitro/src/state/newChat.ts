@@ -51,7 +51,7 @@ import {
   waitForComposerDraftsLoaded,
 } from "./composerDrafts.ts";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import { readNewChatSeed } from "./newThreadProject.ts";
+import { readDefaultRootProject, readNewChatSeed } from "./newThreadProject.ts";
 import { readPreferences, savePreferences } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { serverEnvironment } from "./server.ts";
@@ -303,14 +303,18 @@ export function beginNewChat(): void {
   const preferences = readPreferences();
   const previous = appAtomRegistry.get(newChatDraftAtom);
   const remembered = preferences.lastThreadProject;
-  const seed = !preferences.useLastProjectForNewThreads
-    ? null
-    : remembered !== null
-      ? {
-          environmentId: EnvironmentId.make(remembered.environmentId),
-          projectId: ProjectId.make(remembered.projectId),
-        }
-      : previous;
+  // Fork: a machine's default project wins over the last used one.
+  const defaultRootProject = readDefaultRootProject();
+  const seed = defaultRootProject
+    ? { environmentId: defaultRootProject.environmentId, projectId: defaultRootProject.id }
+    : !preferences.useLastProjectForNewThreads
+      ? null
+      : remembered !== null
+        ? {
+            environmentId: EnvironmentId.make(remembered.environmentId),
+            projectId: ProjectId.make(remembered.projectId),
+          }
+        : previous;
   appAtomRegistry.set(newChatDraftAtom, {
     ...freshDraft(),
     ...readNewChatSeed({

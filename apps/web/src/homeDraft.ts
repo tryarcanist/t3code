@@ -15,6 +15,7 @@ import { countPreparingComposerImages } from "./components/chat/preparingCompose
 import { sortScopedProjectsForSidebar } from "./components/Sidebar.logic";
 import { composerDraftHasUserContent, useComposerDraftStore } from "./composerDraftStore";
 import { getClientSettings } from "./hooks/useSettings";
+import { readDefaultRootProject } from "./lib/defaultRootProject";
 import { readNewThreadProject } from "./lib/newThreadProject";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { readProjects, readThreadShell, readVisibleThreadShells } from "./state/entities";
@@ -32,6 +33,9 @@ export function pickHomeProject(input: {
     readonly connection: { readonly phase: string };
   } | null;
 }): EnvironmentProject | null {
+  // Fork: a machine's default project wins over the most recent one.
+  const defaultRootProject = readDefaultRootProject(input.projects);
+  if (defaultRootProject) return defaultRootProject;
   const recentProjects = sortScopedProjectsForSidebar(
     input.projects.filter((project) => project.archivedAt == null),
     input.threads,

@@ -1,4 +1,4 @@
-import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { isManagedDriverAllowed } from "@t3tools/contracts/managedPolicy";
 import { isProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
@@ -11,6 +11,7 @@ import {
   selectGroupDefaultProject,
   type ProjectGroupingSettings,
 } from "./projectGrouping.ts";
+import { findProjectByPath } from "./projects.ts";
 import { isProviderSnapshotPickerReady } from "./providerInstanceDisplay.ts";
 
 type ProviderSettings = Pick<
@@ -94,5 +95,24 @@ export function resolveNewThreadProject<TProject extends EnvironmentProject>(inp
       (candidate) => deriveLogicalProjectKeyFromSettings(candidate, settings) === groupKey,
     ),
     hasReadyProvider,
+  );
+}
+
+/**
+ * Fork: the project on its own machine's `defaultProjectRoot`, where a new thread opens when
+ * nobody named a project. The preferred machine's wins, else the first machine that has one.
+ */
+export function selectDefaultRootProject<TProject extends EnvironmentProject>(input: {
+  readonly projects: ReadonlyArray<TProject>;
+  readonly defaultRootFor: (environmentId: EnvironmentId) => string | null | undefined;
+  readonly preferredEnvironmentId?: EnvironmentId | null | undefined;
+}): TProject | undefined {
+  const candidates = input.projects.filter((project) => {
+    const root = input.defaultRootFor(project.environmentId);
+    return project.archivedAt == null && !!root && findProjectByPath([project], root) !== undefined;
+  });
+  return (
+    candidates.find((project) => project.environmentId === input.preferredEnvironmentId) ??
+    candidates[0]
   );
 }

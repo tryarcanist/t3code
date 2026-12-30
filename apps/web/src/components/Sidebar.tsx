@@ -154,6 +154,7 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
+import { readDefaultRootProjectRef } from "../lib/defaultRootProject";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
@@ -3847,16 +3848,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectGroups.length,
   );
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
-    const scopedProjectRef = resolveScopedNewThreadProjectRef({
-      shiftKey: event?.shiftKey ?? false,
-      scopedProjectGroups:
-        hasEnvironmentFilter && scopeGroups.length === 1
-          ? scopeGroups
-          : boringSidebarEnabled
-            ? []
-            : scopedProjectGroups,
-      viewed,
-    });
+    // Fork: a machine's default project wins over the sidebar's scope and the open thread.
+    const scopedProjectRef =
+      readDefaultRootProjectRef() ??
+      resolveScopedNewThreadProjectRef({
+        shiftKey: event?.shiftKey ?? false,
+        scopedProjectGroups:
+          hasEnvironmentFilter && scopeGroups.length === 1
+            ? scopeGroups
+            : boringSidebarEnabled
+              ? []
+              : scopedProjectGroups,
+        viewed,
+      });
     if (scopedProjectRef) {
       if (isMobile) setOpenMobile(false);
       void handleNewThread(readNewThreadProjectRef(scopedProjectRef));

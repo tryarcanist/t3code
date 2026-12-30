@@ -69,7 +69,7 @@ import {
 } from "../../state/use-composer-drafts";
 import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
 import { shownConnectionPhaseAtom } from "../../state/threads";
-import { readNewThreadProject } from "../../state/new-thread-project";
+import { readDefaultRootThreadProject, readNewThreadProject } from "../../state/new-thread-project";
 import { useProjectClone } from "../../state/projectClones";
 import { projectEnvironment } from "../../state/projects";
 import { sourceControlEnvironment } from "../../state/sourceControl";
@@ -551,6 +551,8 @@ export function NewTaskDraftScreen(props: {
 
     const preferences = appAtomRegistry.get(mobilePreferencesAtom);
     const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
+    // Fork: a machine's default project stands in for the last used one.
+    const defaultRootProject = readDefaultRootThreadProject();
     const selection = resolveDraftProjectSelection(
       selectedProjectKey,
       projects,
@@ -558,8 +560,8 @@ export function NewTaskDraftScreen(props: {
       {
         incomingShareId: props.incomingShareId,
         pickerClosed: initialPickerRef.current === "open" && isFocused,
-        useLastProject: saved?.useLastProjectForNewThreads,
-        lastProject: saved?.lastThreadProject,
+        useLastProject: defaultRootProject ? true : saved?.useLastProjectForNewThreads,
+        lastProject: defaultRootProject ?? saved?.lastThreadProject,
       },
     );
     if (selection.kind === "preserve") {
