@@ -27,6 +27,7 @@ import {
 import { flushSync } from "react-dom";
 import { T, useGT, useMessages } from "gt-react";
 import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { ClientSettings } from "@t3tools/contracts/settings";
 import type {
   KeybindingCommand,
   KeybindingShortcut,
@@ -111,6 +112,8 @@ import { keybindingSearchAnchorId, useSearchableSetting } from "./settingsSearch
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useAtomCommand } from "../../state/use-atom-command";
+
+const selectModelPresets = (settings: ClientSettings) => settings.modelPresets;
 
 function KeybindingPill({ shortcut }: { shortcut: KeybindingShortcut }) {
   const parts = formatShortcutKeyParts(shortcut);
@@ -783,6 +786,7 @@ function useKeybindingRowEditor({
   onSave: (input: ServerUpsertKeybindingInput) => void;
 }) {
   const m = useMessages();
+  const modelPresets = useClientSettings(selectModelPresets);
   const [draft, setDraft] = useReducer(keybindingRowDraftReducer, row, createKeybindingRowDraft);
   const pillRef = useRef<HTMLButtonElement>(null);
   const { keyDraft, whenDraft, isRecording, isWhenDraftValid } = draft;
@@ -797,6 +801,7 @@ function useKeybindingRowEditor({
     },
     navigator.platform,
     m,
+    modelPresets,
   );
 
   // Giving an unassigned row a shortcut brings back its default condition.
@@ -903,6 +908,7 @@ function KeybindingKeyControl({
   } = editor;
   const gt = useGT();
   const m = useMessages();
+  const modelPresets = useClientSettings(selectModelPresets);
   const showPill = !isRecording && !isDirty;
 
   return (
@@ -921,7 +927,7 @@ function KeybindingKeyControl({
           ref={pillRef}
           type="button"
           onClick={() => setDraft({ isRecording: true })}
-          aria-label={gt`Edit shortcut for ${{ command: commandLabel(row.command, m) }}: ${{
+          aria-label={gt`Edit shortcut for ${{ command: commandLabel(row.command, m, modelPresets) }}: ${{
             shortcut:
               row.isUnassigned || !row.binding
                 ? gt({ context: "keyboard shortcut with no key assigned" })`Unassigned`
@@ -944,7 +950,7 @@ function KeybindingKeyControl({
         <Input
           data-keybinding-capture=""
           autoFocus={isRecording}
-          aria-label={gt`Keybinding for ${{ command: commandLabel(row.command, m) }}`}
+          aria-label={gt`Keybinding for ${{ command: commandLabel(row.command, m, modelPresets) }}`}
           value={isRecording ? "" : keyDraft}
           placeholder={isRecording ? gt`Press shortcut` : gt`Unassigned`}
           size="sm"
@@ -1025,6 +1031,7 @@ function KeybindingRowMenu({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const modelPresets = useClientSettings(selectModelPresets);
   const canReset = row.source === "Custom" && row.defaultKey !== null;
   const canUnassign = row.source === "Default" && row.binding !== null;
   // Reset to default is the way back; removing would drop the default for good.
@@ -1040,7 +1047,7 @@ function KeybindingRowMenu({
             variant="ghost-muted"
             size="icon-sm"
             disabled={isSaving}
-            aria-label={gt`Actions for ${{ command: commandLabel(row.command, m) }}`}
+            aria-label={gt`Actions for ${{ command: commandLabel(row.command, m, modelPresets) }}`}
           />
         }
       >
@@ -1079,9 +1086,10 @@ function KeybindingSourceBadge({ source }: { source: KeybindingRow["source"] }) 
 
 function KeybindingRowTitle({ row }: { row: KeybindingRow }) {
   const m = useMessages();
+  const modelPresets = useClientSettings(selectModelPresets);
   return (
     <SharedTooltipTrigger render={<span className="flex items-center gap-2" />} label={row.command}>
-      {commandLabel(row.command, m)}
+      {commandLabel(row.command, m, modelPresets)}
       <KeybindingSourceBadge source={row.source} />
     </SharedTooltipTrigger>
   );
@@ -1098,13 +1106,14 @@ function KeybindingRowWhen({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const modelPresets = useClientSettings(selectModelPresets);
   return (
     <span className="flex h-6 items-center gap-1.5">
       <span className="text-xs leading-none text-muted-foreground/70">
         {gt({ context: "heading for keybinding conditions" })`When`}
       </span>
       <WhenClauseControl
-        editLabel={gt`Edit when clause for ${{ command: commandLabel(row.command, m) }}`}
+        editLabel={gt`Edit when clause for ${{ command: commandLabel(row.command, m, modelPresets) }}`}
         expression={editor.whenDraftExpression}
         value={editor.whenDraft}
         variables={variables}
@@ -1176,6 +1185,7 @@ function useNewKeybindingDraft({
   onSave: (input: ServerUpsertKeybindingInput) => void;
 }) {
   const m = useMessages();
+  const modelPresets = useClientSettings(selectModelPresets);
   const [commandDraft, setCommandDraft] = useState<KeybindingCommand | "">("");
   const [draft, setDraft] = useReducer(keybindingRowDraftReducer, {
     keyDraft: "",
@@ -1194,8 +1204,9 @@ function useNewKeybindingDraft({
     },
     navigator.platform,
     m,
+    modelPresets,
   );
-  const commandLabelText = commandDraft ? commandLabel(commandDraft, m) : null;
+  const commandLabelText = commandDraft ? commandLabel(commandDraft, m, modelPresets) : null;
   const canSave = Boolean(commandDraft) && keyDraft.trim().length > 0 && isWhenDraftValid;
 
   const save = () => {
@@ -1264,6 +1275,7 @@ function NewKeybindingCommandSelect({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const modelPresets = useClientSettings(selectModelPresets);
   const shortcutsByCommand = new Map<
     KeybindingCommand,
     Array<{ id: string; label: string; when: string }>
@@ -1279,8 +1291,8 @@ function NewKeybindingCommandSelect({
     <Combobox
       items={commandOptions}
       defaultOpen
-      itemToStringLabel={(command) => commandLabel(command, m)}
-      filter={(command, query) => commandMatchesQuery(command, query, m)}
+      itemToStringLabel={(command) => commandLabel(command, m, modelPresets)}
+      filter={(command, query) => commandMatchesQuery(command, query, m, modelPresets)}
       autoHighlight
       value={draft.commandDraft || null}
       onValueChange={(value) => value && draft.setCommandDraft(value)}
@@ -1290,7 +1302,7 @@ function NewKeybindingCommandSelect({
         render={<SelectButton size="sm" />}
         className={className}
       >
-        {draft.commandDraft ? commandLabel(draft.commandDraft, m) : gt`Command`}
+        {draft.commandDraft ? commandLabel(draft.commandDraft, m, modelPresets) : gt`Command`}
       </ComboboxTrigger>
       <ComboboxPopup aria-label={gt`Command`} className="w-96">
         <ComboboxSearchInput
@@ -1305,7 +1317,7 @@ function NewKeybindingCommandSelect({
             return (
               <ComboboxItem key={command} value={command}>
                 <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
-                  <span>{commandLabel(command, m)}</span>
+                  <span>{commandLabel(command, m, modelPresets)}</span>
                   {shortcuts && (
                     <span className="flex shrink-0 flex-col items-end gap-1">
                       {shortcuts.map((shortcut) => (
@@ -1524,10 +1536,11 @@ function useKeybindingCatalog() {
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
   const serverKeybindings = useSettingsScope().environment?.serverConfig?.keybindings;
   const m = useMessages();
+  const modelPresets = useClientSettings(selectModelPresets);
   const merged = mergeWithDefaultKeybindings(serverKeybindings ?? []);
   return {
-    commandOptions: buildKeybindingCommandOptions(merged, m),
-    allRows: buildKeybindingRows(merged, navigator.platform, sendShortcut, m),
+    commandOptions: buildKeybindingCommandOptions(merged, m, modelPresets),
+    allRows: buildKeybindingRows(merged, navigator.platform, sendShortcut, m, modelPresets),
   };
 }
 
@@ -1535,6 +1548,7 @@ export function KeybindingsSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();
+  const modelPresets = useClientSettings(selectModelPresets);
   const {
     scope,
     environment: primaryEnvironment,
@@ -1576,7 +1590,7 @@ export function KeybindingsSettingsPanel() {
   }
   const whenVariables = buildWhenVariableOptions();
   const { commandOptions, allRows } = useKeybindingCatalog();
-  const rows = filterKeybindingRows(allRows, query, m);
+  const rows = filterKeybindingRows(allRows, query, m, navigator.platform, modelPresets);
   const groups = groupKeybindingRows(rows);
   // Building every row takes a long frame, so the page opens at once and the list fills in
   // without blocking input. A search the user types renders the same way.

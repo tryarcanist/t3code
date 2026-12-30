@@ -1,5 +1,6 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { CALM_HOST_PRESSURE } from "@t3tools/contracts/resourceTelemetry";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { mSource, type M } from "gt-i18n";
@@ -72,6 +73,75 @@ describe("load balancing shared project machines", () => {
         now,
       ),
     ).toBeNull();
+  });
+
+  it.each(
+    (["memory", "cpu", "io", "disk"] as const).flatMap((kind) =>
+      (["elevated", "severe"] as const).map((level) => ({ kind, level })),
+    ),
+  )("skips a machine under $level $kind pressure", ({ kind, level }) => {
+    const a = { environmentId: "a", resources, weight: 10 };
+    const b = { environmentId: "b", resources, weight: 1, hostPressure: CALM_HOST_PRESSURE };
+    expect(
+      chooseLoadBalancedEnvironment([{ ...a, hostPressure: CALM_HOST_PRESSURE }, b], now),
+    ).toBe("a");
+    expect(
+      chooseLoadBalancedEnvironment(
+        [{ ...a, hostPressure: { ...CALM_HOST_PRESSURE, [kind]: level } }, b],
+        now,
+      ),
+    ).toBe("b");
+  });
+
+  describe("with a preferred order", () => {
+    const order = ["pro", "agents1", "air"];
+    const pro = { environmentId: "pro", resources, weight: 1, alwaysOn: false };
+    const agents1 = {
+      environmentId: "agents1",
+      resources: { ...resources, cpuCount: 32 },
+      weight: 3,
+      alwaysOn: true,
+    };
+    const air = { environmentId: "air", resources, weight: 1, alwaysOn: false };
+
+    it("picks the first listed machine over a larger always-on one", () => {
+      const candidates = [agents1, air, pro];
+      expect(chooseLoadBalancedEnvironment(candidates, now, order)).toBe("pro");
+      expect(chooseLoadBalancedEnvironment(candidates, now, [])).toBe("agents1");
+    });
+
+    it.each([
+      {
+        reason: "pressured",
+        override: { hostPressure: { ...CALM_HOST_PRESSURE, memory: "elevated" as const } },
+      },
+      { reason: "excluded", override: { weight: 0 } },
+      { reason: "stale", override: { resources: { ...resources, sampledAt: now - 15_001 } } },
+    ])("moves to the next listed machine when the first is $reason", ({ override }) => {
+      // Air is listed before the higher-scoring agents1, so score alone would pick wrong.
+      expect(
+        chooseLoadBalancedEnvironment([{ ...pro, ...override }, agents1, air], now, [
+          "pro",
+          "air",
+          "agents1",
+        ]),
+      ).toBe("air");
+    });
+
+    it("falls back to the best unlisted machine when none listed is eligible", () => {
+      const excluded = [pro, agents1, air].map((candidate) => ({ ...candidate, weight: 0 }));
+      expect(
+        chooseLoadBalancedEnvironment(
+          [
+            ...excluded,
+            { environmentId: "small", resources, weight: 1 },
+            { environmentId: "large", resources, weight: 2 },
+          ],
+          now,
+          order,
+        ),
+      ).toBe("large");
+    });
   });
 });
 const repositoryIdentity = {

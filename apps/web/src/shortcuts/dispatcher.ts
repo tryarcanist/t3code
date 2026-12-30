@@ -30,6 +30,8 @@ export interface CommandScopeOptions {
    * asks `hasCommandForKeyDown` (the terminal) keeps the key.
    */
   readonly available?: (command: KeybindingCommand) => boolean;
+  /** Read at event time for commands with user-defined ids, which `commands` cannot list. */
+  readonly resolveCommand?: (command: KeybindingCommand) => CommandHandler | undefined;
   /** For shortcuts that are not keybinding commands (Escape, "/"); runs before command lookup. */
   readonly onKeyDown?: CommandHandler;
   /**
@@ -87,12 +89,13 @@ function scopeCommandHandler(scope: CommandScope, event: KeyboardEvent) {
     event,
     options.keybindings?.() ?? appAtomRegistry.get(primaryServerKeybindingsAtom),
     {
-      matchCommand: (candidate) => commands[candidate] !== undefined,
+      matchCommand: (candidate) =>
+        commands[candidate] !== undefined || options.resolveCommand?.(candidate) !== undefined,
       readContext: () => ({ ...readFocusContext(event), ...options.context?.() }),
     },
   );
   if (command === null || options.available?.(command) === false) return undefined;
-  return commands[command];
+  return commands[command] ?? options.resolveCommand?.(command);
 }
 
 function runScope(scope: CommandScope, event: KeyboardEvent): boolean {

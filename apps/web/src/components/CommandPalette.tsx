@@ -1,6 +1,10 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
+import {
+  commandForModelPreset,
+  presetIdForModelPresetCommand,
+} from "@t3tools/client-runtime/model-presets";
 import { promptLinkRepositoryOf } from "@t3tools/client-runtime/prompt-links";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -113,6 +117,7 @@ import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
 import { useStore } from "zustand";
 
+import { openCommandPalette } from "../commandPaletteBus";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
@@ -1095,7 +1100,12 @@ function OpenCommandPaletteDialog(props: {
       locationByEnvironmentId: projectEnvironmentLocationById,
       pin: projectPin,
       runProject: async (project) => {
-        await handleNewThread(scopeProjectRef(project.environmentId, project.id));
+        const presetModelSelection =
+          props.openIntent?.kind === "new-thread-in" ? props.openIntent.modelSelection : undefined;
+        const ref = scopeProjectRef(project.environmentId, project.id);
+        await (presetModelSelection
+          ? handleNewThread(ref, { modelSelection: presetModelSelection })
+          : handleNewThread(ref));
       },
       noProject:
         scratchTargetEnvironmentId === null
@@ -1103,7 +1113,16 @@ function OpenCommandPaletteDialog(props: {
           : {
               title: gt`No project`,
               shortcutCommand: "chat.newWithoutProject",
-              run: () => startScratchThread(scratchTargetEnvironmentId),
+              run: () => {
+                const presetModelSelection =
+                  props.openIntent?.kind === "new-thread-in"
+                    ? props.openIntent.modelSelection
+                    : undefined;
+                return startScratchThread(
+                  scratchTargetEnvironmentId,
+                  presetModelSelection ? { modelSelection: presetModelSelection } : undefined,
+                );
+              },
             },
     }),
     rowOrderKey("new-thread-in"),
@@ -1583,6 +1602,40 @@ function OpenCommandPaletteDialog(props: {
       addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
       groups: [{ value: NEW_THREAD_IN_GROUP, label: gt`Projects`, items: projectThreadItems }],
     });
+  }
+
+  if (projects.length > 0 || scratchTargetEnvironmentId !== null) {
+    for (const preset of clientSettings.modelPresets) {
+      const { modelSelection } = preset;
+      const shortcutCommand = commandForModelPreset(preset.id);
+      // Show switched-on boolean options by id, switched-off as "id: off", and string values directly.
+      const optionLabels = (modelSelection.options ?? []).flatMap(({ id, value }) =>
+        value === true ? [id] : value === false ? [gt`${{ id }}: off`] : value ? [value] : [],
+      );
+      actionItems.push({
+        kind: "action",
+        value: `action:new-thread-preset:${preset.id}`,
+        searchTerms: ["new thread", "preset", "model", preset.name, modelSelection.model],
+        title: gt`New thread: ${{ preset: preset.name }}`,
+        description: [modelSelection.model, ...optionLabels].join(" · "),
+        icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+        ...(shortcutCommand ? { shortcutCommand } : {}),
+        run: async () => {
+          if (projects.length === 0 && scratchTargetEnvironmentId !== null) {
+            await startScratchThread(scratchTargetEnvironmentId, { modelSelection });
+            return;
+          }
+          const started = await startNewThreadFromContext({
+            activeDraftThread,
+            activeThread: activeThread ?? undefined,
+            defaultProjectRef,
+            handleNewThread: (ref) =>
+              handleNewThread(readNewThreadProjectRef(ref), { modelSelection }),
+          });
+          if (!started) openCommandPalette({ open: "new-thread-in", modelSelection });
+        },
+      });
+    }
   }
 
   if (scratchTargetEnvironmentId !== null) {
@@ -3280,7 +3333,8 @@ function OpenCommandPaletteDialog(props: {
       event.keyCode !== 229 &&
       (command === "chat.new" ||
         command === "chat.newLocal" ||
-        command === "chat.newWithoutProject");
+        command === "chat.newWithoutProject" ||
+        presetIdForModelPresetCommand(command ?? "") !== null);
     if (isJump && deferredQuery !== query) flushSync(() => setEnteredSearch(searchState));
     const matchingItem = isJump || isNewThread ? findShortcutItem(command) : undefined;
     if (isJump || matchingItem) {

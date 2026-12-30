@@ -23,6 +23,7 @@ const hostResourcesAtom = Atom.family((environmentIdsKey: string) =>
         resources: result._tag === "Success" ? result.value : null,
         receivedAt: result._tag === "Success" ? result.timestamp : 0,
         alwaysOn: get(serverEnvironment.configValueAtom(environmentId))?.environment.alwaysOn,
+        hostPressure: get(serverEnvironment.configValueAtom(environmentId))?.hostPressure,
         pending: result._tag === "Initial" || result.waiting,
         failed: result._tag === "Failure",
       };
@@ -45,6 +46,7 @@ const hostResourcesAtom = Atom.family((environmentIdsKey: string) =>
 export function useLoadBalancedEnvironment(
   environmentIds: readonly EnvironmentId[],
   weights: Readonly<Record<string, number>>,
+  preferredOrder: ReadonlyArray<string> = [],
 ) {
   const registry = useContext(RegistryContext);
   const refresh = (ids: readonly EnvironmentId[]) => {
@@ -67,10 +69,16 @@ export function useLoadBalancedEnvironment(
           weight: weights[environmentId] ?? 50,
           alwaysOn: registry.get(serverEnvironment.configValueAtom(environmentId))?.environment
             .alwaysOn,
+          hostPressure: registry.get(serverEnvironment.configValueAtom(environmentId))
+            ?.hostPressure,
         };
       }),
     );
-    return chooseLoadBalancedEnvironment(candidates, Date.now()) as EnvironmentId | null;
+    return chooseLoadBalancedEnvironment(
+      candidates,
+      Date.now(),
+      preferredOrder,
+    ) as EnvironmentId | null;
   };
   const { evaluatedAt, resources } = useAtomValue(hostResourcesAtom(environmentIds.join("\n")));
   const pending = resources.some((resource) => resource.pending);
@@ -80,6 +88,7 @@ export function useLoadBalancedEnvironment(
       weight: weights[resource.environmentId] ?? 50,
     })),
     evaluatedAt,
+    preferredOrder,
   ) as EnvironmentId | null;
   return {
     refresh,
