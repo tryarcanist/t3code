@@ -4,6 +4,7 @@ import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections
 import { createOrchestrationEnvironmentAtoms } from "@t3tools/client-runtime/state/orchestration";
 import { createEnvironmentSummaryAtoms } from "@t3tools/client-runtime/state/presentation";
 import {
+  createEnvironmentClientSettingsPatchesAtom,
   createEnvironmentServerConfigsAtom,
   createEnvironmentShellSummaryAtom,
 } from "@t3tools/client-runtime/state/shell";
@@ -61,6 +62,11 @@ export const environmentOperateScopesAtom = Atom.make((get) => {
 export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
+});
+
+export const environmentClientSettingsPatchesAtom = createEnvironmentClientSettingsPatchesAtom({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  latestClientSettingsPatchValueAtom: serverEnvironment.latestClientSettingsPatchValueAtom,
 });
 
 let previousThreadGroupEnvironmentIds: ReadonlySet<EnvironmentId> = new Set();

@@ -1,5 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ServerConfig } from "@t3tools/contracts/server";
+import type {
+  ServerConfig,
+  ServerConfigClientSettingsPatchedPayload,
+} from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -23,6 +26,11 @@ const EMPTY_ENVIRONMENT_SHELL_SUMMARY: EnvironmentShellSummary = Object.freeze({
 });
 
 const EMPTY_SERVER_CONFIGS: ReadonlyMap<EnvironmentId, ServerConfig> = new Map();
+
+const EMPTY_CLIENT_SETTINGS_PATCHES: ReadonlyMap<
+  EnvironmentId,
+  ServerConfigClientSettingsPatchedPayload
+> = new Map();
 
 function shellSummariesEqual(
   left: EnvironmentShellSummary,
@@ -107,6 +115,30 @@ export function createEnvironmentServerConfigsAtom(input: {
     previousServerConfigs = next;
     return previousServerConfigs;
   }).pipe(Atom.withLabel("environment-server-configs"));
+}
+
+/** Keeps its identity until a patch arrives or an environment leaves. */
+export function createEnvironmentClientSettingsPatchesAtom(input: {
+  readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
+  readonly latestClientSettingsPatchValueAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<ServerConfigClientSettingsPatchedPayload | null>;
+}) {
+  let previousPatches = EMPTY_CLIENT_SETTINGS_PATCHES;
+  return Atom.make((get) => {
+    const next = new Map<EnvironmentId, ServerConfigClientSettingsPatchedPayload>();
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      const patch = get(input.latestClientSettingsPatchValueAtom(environmentId));
+      if (patch !== null) {
+        next.set(environmentId, patch);
+      }
+    }
+    if (mapsEqual(previousPatches, next)) {
+      return previousPatches;
+    }
+    previousPatches = next;
+    return previousPatches;
+  }).pipe(Atom.withLabel("environment-client-settings-patches"));
 }
 
 /**

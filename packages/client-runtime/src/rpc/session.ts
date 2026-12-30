@@ -320,6 +320,7 @@ export interface RpcSessionOptions {
   readonly environmentThemes?: boolean | ((target: ConnectionTarget) => boolean);
   readonly usageLimitSources?: boolean;
   readonly hostPressure?: boolean;
+  readonly clientSettingsPatches?: boolean;
   readonly usageLimitsCommand?: boolean;
   readonly providerCatalogsOnDemand?: boolean;
   readonly providerCatalogDigests?: boolean;
@@ -377,6 +378,10 @@ type HostPressureUpdatedEvent = Extract<
   ServerConfigStreamEvent,
   { readonly type: "hostPressureUpdated" }
 >;
+type ClientSettingsPatchedEvent = Extract<
+  ServerConfigStreamEvent,
+  { readonly type: "clientSettingsPatched" }
+>;
 
 interface ServerConfigReplayState {
   readonly projection: ServerConfigProjection;
@@ -384,6 +389,7 @@ interface ServerConfigReplayState {
   readonly themesEvent: EnvironmentThemesUpdatedEvent | undefined;
   readonly sourcesEvent: UsageLimitSourcesUpdatedEvent | undefined;
   readonly pressureEvent: HostPressureUpdatedEvent | undefined;
+  readonly clientSettingsPatchEvent: ClientSettingsPatchedEvent | undefined;
 }
 
 interface BufferedServerConfigEvent {
@@ -405,6 +411,7 @@ function serverConfigReplayEvents(
     ...(state.themesEvent === undefined ? [] : [state.themesEvent]),
     ...(state.sourcesEvent === undefined ? [] : [state.sourcesEvent]),
     ...(state.pressureEvent === undefined ? [] : [state.pressureEvent]),
+    ...(state.clientSettingsPatchEvent === undefined ? [] : [state.clientSettingsPatchEvent]),
   ];
 }
 
@@ -470,6 +477,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       ...(environmentThemes ? { environmentThemes: true } : {}),
       ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
       ...(options.hostPressure === true ? { hostPressure: true } : {}),
+      ...(options.clientSettingsPatches === true ? { clientSettingsPatches: true } : {}),
       ...(options.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
       ...(options.providerCatalogsOnDemand === true ? { providerCatalogsOnDemand: true } : {}),
       ...(options.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
@@ -931,6 +939,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                       }
                     : previous?.sourcesEvent,
               pressureEvent: event.type === "hostPressureUpdated" ? event : previous?.pressureEvent,
+              clientSettingsPatchEvent:
+                event.type === "clientSettingsPatched" ? event : previous?.clientSettingsPatchEvent,
             } satisfies ServerConfigReplayState;
             return [
               Option.some({ event, replay: next, revision: next.revision }),

@@ -41,6 +41,7 @@ const serverConfigOptions = {
   providerCatalogDigests: true,
   providerStatusDeltas: true,
   modelCapabilityProfiles: true,
+  clientSettingsPatches: true,
 };
 
 const layerClientState = ClientState.layer();
