@@ -453,6 +453,7 @@ export function applyServerSettingsPatch(
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
+    usageModelFilter: usageModelFilterPatch,
     mcpServers: mcpServersPatch,
     removeProjectMcpServer,
     setProjectMcpServer: projectMcpServer,
@@ -567,7 +568,9 @@ export function applyServerSettingsPatch(
       },
     };
   }
-  const next = deepMerge(current, patchForMerge);
+  const { usageModelFilter: savedUsageModelFilter, ...next } = deepMerge(current, patchForMerge);
+  const usageModelFilter =
+    usageModelFilterPatch === undefined ? savedUsageModelFilter : usageModelFilterPatch;
   const nextWithReplacementsBase = {
     ...next,
     disabledAgentMcpServers: setAgentMcpServerOff
@@ -735,6 +738,8 @@ export function applyServerSettingsPatch(
           ),
         }
       : {}),
+    // Unset means no key: `null` is not a valid saved filter.
+    ...(usageModelFilter ? { usageModelFilter } : {}),
     // Each server is replaced whole: deepMerge would mix a stdio and an http
     // transport, or keep a variable the client removed.
     ...(mcpServersPatch !== undefined

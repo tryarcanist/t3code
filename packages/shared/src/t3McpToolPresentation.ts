@@ -435,6 +435,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Read", "Reading", "Read", "desktop app settings"],
     "environment-read",
   ),
+  t3_server_settings_read: tool(["Read", "Reading", "Read", "server settings"], "environment-read"),
   t3_thread_handoff: tool(
     ["Ask", "Asking", "Asked", "to move this thread to another environment"],
     "thread-update",
@@ -461,6 +462,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
   ),
   t3_desktop_settings_update: tool(
     ["Update", "Updating", "Updated", "desktop app settings"],
+    "environment-update",
+  ),
+  t3_server_settings_update: tool(
+    ["Update", "Updating", "Updated", "server settings"],
     "environment-update",
   ),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),

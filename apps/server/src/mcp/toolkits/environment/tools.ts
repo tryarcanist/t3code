@@ -210,6 +210,31 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
+const ServerSettingsReadTool = Tool.make("t3_server_settings_read", {
+  ...mcpShared,
+  description:
+    "Read this environment's server settings, or one project's overrides with `projectId`. Secrets are redacted. Pass `key` for one setting.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    projectId: Schema.optional(ProjectId),
+    key: Schema.optional(TrimmedNonEmptyString),
+  }),
+  success: Schema.Record(Schema.String, Schema.Unknown),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+const ServerSettingsUpdateTool = Tool.make("t3_server_settings_update", {
+  ...mcpShared,
+  description:
+    "Update this environment's server settings, or one project's overrides with `projectId`. Live full-access or default caller only. Unknown keys fail; secrets go to the secret store; managed policy locks apply. With `projectId`, `unsetKeys` removes overrides to inherit again.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    projectId: Schema.optional(ProjectId),
+    patch: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+    unsetKeys: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  }),
+  success: Schema.Record(Schema.String, Schema.Unknown),
+}).annotate(Tool.Destructive, true);
 export const EnvironmentToolkit = Toolkit.make(
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
@@ -217,6 +242,8 @@ export const EnvironmentToolkit = Toolkit.make(
   ClientSettingsUpdateTool,
   DesktopSettingsReadTool,
   DesktopSettingsUpdateTool,
+  ServerSettingsReadTool,
+  ServerSettingsUpdateTool,
   McpServersReadTool,
   McpServerUpdateTool,
 );

@@ -589,6 +589,29 @@ describe("serverSettings helpers", () => {
     expect(Duration.toMillis(next.automaticGitFetchInterval)).toBe(7_000);
     expect(Duration.toMillis(next.providerHealthRefreshInterval)).toBe(240_000);
   });
+
+  it("replaces the usage model filter whole and clears it with null", () => {
+    const included = applyServerSettingsPatch(
+      DEFAULT_SERVER_SETTINGS,
+      decodeServerSettingsPatch({ usageModelFilter: { include: [{ model: "model-a" }] } }),
+    );
+    expect(included.usageModelFilter).toEqual({ include: [{ model: "model-a" }] });
+
+    const excluded = applyServerSettingsPatch(
+      included,
+      decodeServerSettingsPatch({ usageModelFilter: { exclude: [{ model: "model-b" }] } }),
+    );
+    expect(excluded.usageModelFilter).toStrictEqual({ exclude: [{ model: "model-b" }] });
+
+    const untouched = applyServerSettingsPatch(excluded, decodeServerSettingsPatch({}));
+    expect(untouched.usageModelFilter).toStrictEqual({ exclude: [{ model: "model-b" }] });
+
+    const cleared = applyServerSettingsPatch(
+      excluded,
+      decodeServerSettingsPatch({ usageModelFilter: null }),
+    );
+    expect(cleared).not.toHaveProperty("usageModelFilter");
+  });
 });
 
 describe("worktreesDirectory", () => {
