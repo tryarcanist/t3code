@@ -1018,6 +1018,24 @@ export function resolveThreadLastVisitedAt(
   return serverLastVisitedAt ?? undefined;
 }
 
+const nextNeedsAttentionListeners = new Set<() => boolean>();
+
+/** The sidebar owns the row order, so it performs the jump for callers outside it. */
+export function subscribeNextNeedsAttention(listener: () => boolean): () => void {
+  nextNeedsAttentionListeners.add(listener);
+  return () => {
+    nextNeedsAttentionListeners.delete(listener);
+  };
+}
+
+/** Jumps to the next thread needing attention in sidebar order. False when there is none. */
+export function triggerNextNeedsAttention(): boolean {
+  for (const listener of nextNeedsAttentionListeners) {
+    if (listener()) return true;
+  }
+  return false;
+}
+
 // Suppress trailing double-click navigation; keyboard and synthetic clicks use detail 0.
 export function isTrailingDoubleClick(detail: number): boolean {
   return detail > 1;

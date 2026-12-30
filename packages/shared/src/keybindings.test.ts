@@ -31,6 +31,27 @@ describe("KEYBINDINGS_DEFAULTS_DIGEST", () => {
   });
 });
 
+describe("DEFAULT_KEYBINDINGS", () => {
+  it("maps thread jumps 1-9 to mod+digit and 10-19 to mod+alt+digit", () => {
+    const jumpRules = DEFAULT_KEYBINDINGS.filter((rule) => rule.command.startsWith("thread.jump."));
+    expect(jumpRules.map((rule) => [rule.command, rule.key])).toEqual([
+      ...Array.from({ length: 9 }, (_, index) => [`thread.jump.${index + 1}`, `mod+${index + 1}`]),
+      ...Array.from({ length: 10 }, (_, index) => [
+        `thread.jump.${index + 10}`,
+        `mod+alt+${index}`,
+      ]),
+    ]);
+  });
+
+  it("gives thread.nextNeedsAttention precedence over terminal.toggle on mod+j", () => {
+    // The last matching rule wins, so order decides which command mod+j runs.
+    expect(DEFAULT_KEYBINDINGS.filter((rule) => rule.key === "mod+j")).toEqual([
+      { key: "mod+j", command: "terminal.toggle" },
+      { key: "mod+j", command: "thread.nextNeedsAttention" },
+    ]);
+  });
+});
+
 describe("extractKeybindingOverrides", () => {
   it("returns an empty override list for default keybindings", () => {
     const overrides = extractKeybindingOverrides(DEFAULT_RESOLVED_KEYBINDINGS);

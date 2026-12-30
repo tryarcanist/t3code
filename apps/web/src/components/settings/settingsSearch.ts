@@ -562,6 +562,12 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "flat-sidebar",
+    title: msg("Flat sidebar"),
+    to: "/settings/general",
+    searchTerms: [msg("flat list threads no machine names no project headers sidebar")],
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",
@@ -1849,6 +1855,7 @@ const SETTINGS_SUBSECTIONS = {
       "navigation-entries",
       "project-grouping",
       "project-order",
+      "flat-sidebar",
       "working-shelf",
       "boring-sidebar",
       "boring-sidebar-multiline",

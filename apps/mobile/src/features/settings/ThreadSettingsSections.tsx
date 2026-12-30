@@ -323,6 +323,10 @@ export function SidebarSettings() {
     AsyncResult.isSuccess(preferences) && preferences.value.workingShelfEnabled !== false;
   const boringSidebarEnabled =
     AsyncResult.isSuccess(preferences) && preferences.value.boringSidebarEnabled === true;
+  const flatSidebarEnabled =
+    AsyncResult.isSuccess(preferences) &&
+    preferences.value.flatSidebarEnabled !== false &&
+    preferences.value.boringSidebarEnabled !== true;
 
   return (
     <View className="gap-3">
@@ -345,11 +349,32 @@ export function SidebarSettings() {
       </Text>
       <SettingsSection>
         <SettingsSwitchRow
+          icon="line.3.horizontal"
+          label={gt`Flat sidebar`}
+          value={flatSidebarEnabled}
+          onValueChange={(value) => {
+            void savePreferences(
+              value
+                ? { flatSidebarEnabled: true, boringSidebarEnabled: false }
+                : { flatSidebarEnabled: false },
+            );
+          }}
+        />
+      </SettingsSection>
+      <Text className="px-2 text-sm text-foreground-muted">
+        {gt`Show every unsettled thread across all machines in one flat list with no project headers or machine names.`}
+      </Text>
+      <SettingsSection>
+        <SettingsSwitchRow
           icon="folder"
           label={gt`Boring sidebar (group by project)`}
           value={boringSidebarEnabled}
           onValueChange={(value) => {
-            void savePreferences({ boringSidebarEnabled: value });
+            void savePreferences(
+              value
+                ? { boringSidebarEnabled: true, flatSidebarEnabled: false }
+                : { boringSidebarEnabled: false },
+            );
           }}
         />
       </SettingsSection>

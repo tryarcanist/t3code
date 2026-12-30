@@ -326,6 +326,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     workingShelfEnabled,
     workingShelfExpanded,
     boringSidebarEnabled,
+    flatSidebarEnabled,
     collapsedProjectFolderKeys,
     toggledGroupKeys,
     toggleThreadGroup,
@@ -534,6 +535,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     listActive,
     handleSelectThread,
     props.onOpenPendingTask,
+    selectedThreadKey,
   );
   // Recycle equality needs project/search data for titles and favicons; keep reorder support on items and the snooze minute in rows to limit updates.
   const listExtraData = {
@@ -611,9 +613,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             projectDisplayName={projectDisplayNameByKey.get(pendingScopeKey) ?? null}
             projectIconFallbacks={projectIconFallbacksByKey.get(pendingScopeKey)}
             environmentLabel={
-              environmentLabelsById.size > 1
-                ? (environmentLabelsById.get(item.pendingTask.environmentId) ?? null)
-                : null
+              flatSidebarEnabled || environmentLabelsById.size <= 1
+                ? null
+                : (environmentLabelsById.get(item.pendingTask.environmentId) ?? null)
             }
             environmentMachine={machineByEnvironmentId.get(item.pendingTask.environmentId)}
             pane="sidebar"
@@ -672,9 +674,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             providerInstance={resolveProviderInstance(thread)}
             providers={providersByEnvironmentId.get(thread.environmentId)}
             environmentLabel={
-              environmentLabelsById.size > 1
-                ? (environmentLabelsById.get(thread.environmentId) ?? null)
-                : null
+              flatSidebarEnabled || environmentLabelsById.size <= 1
+                ? null
+                : (environmentLabelsById.get(thread.environmentId) ?? null)
             }
             environmentMachine={machineByEnvironmentId.get(thread.environmentId)}
             searchMatch={searchMatch}

@@ -465,6 +465,7 @@ export function isThreadNavigationShortcut(
 ): boolean {
   const command = resolveShortcutCommand(event, keybindings, options);
   return (
+    command === "thread.nextNeedsAttention" ||
     threadTraversalDirectionFromCommand(command) !== null ||
     threadJumpIndexFromCommand(command ?? "") !== null
   );

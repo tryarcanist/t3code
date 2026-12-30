@@ -91,7 +91,9 @@ export function HardwareKeyboardCommandProvider() {
       activeRoute.name !== "Thread"
     ) {
       for (const cmd of commands) {
-        if (cmd.startsWith("thread.jump.")) commands.delete(cmd);
+        if (cmd.startsWith("thread.jump.") || cmd === "thread.nextNeedsAttention") {
+          commands.delete(cmd);
+        }
       }
     }
     if (canGoBackInActiveStack()) commands.add("back");

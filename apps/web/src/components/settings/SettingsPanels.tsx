@@ -546,6 +546,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
+    ...(settings.sidebarFlatModeEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarFlatModeEnabled
+      ? [gt`Flat sidebar`]
+      : []),
     ...(settings.boringSidebarEnabled !== DEFAULT_UNIFIED_SETTINGS.boringSidebarEnabled
       ? [gt`Boring sidebar (group by project)`]
       : []),
@@ -768,6 +771,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      sidebarFlatModeEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarFlatModeEnabled,
       boringSidebarEnabled: DEFAULT_UNIFIED_SETTINGS.boringSidebarEnabled,
       boringSidebarMultilineRows: DEFAULT_UNIFIED_SETTINGS.boringSidebarMultilineRows,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
@@ -1033,6 +1037,44 @@ export function GeneralSettingsPanel() {
                 ))}
               </SelectPopup>
             </Select>
+          }
+        />
+        <SettingsRow
+          {...setting("flat-sidebar")}
+          devicePreference
+          description={
+            <T>
+              Show every unsettled thread across all machines in one flat list with no project
+              headers or machine names.
+            </T>
+          }
+          resetAction={
+            settings.sidebarFlatModeEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarFlatModeEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset flat sidebar to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarFlatModeEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarFlatModeEnabled,
+                    ...(DEFAULT_UNIFIED_SETTINGS.sidebarFlatModeEnabled
+                      ? { boringSidebarEnabled: false }
+                      : {}),
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarFlatModeEnabled && !settings.boringSidebarEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings(
+                  checked
+                    ? { sidebarFlatModeEnabled: true, boringSidebarEnabled: false }
+                    : { sidebarFlatModeEnabled: false },
+                )
+              }
+              aria-label={gt`Flat sidebar`}
+            />
           }
         />
         <SettingsRow

@@ -1638,7 +1638,7 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
       return true
     }
 
-    /** Reports Ctrl or Meta held on its own, for the thread jump hints. */
+    /** Reports Ctrl or Meta held, alone or with Alt, for the thread jump hints. */
     private fun trackJumpModifier(event: KeyEvent) {
       val modifierKey = event.keyCode in JUMP_MODIFIER_KEYS
       // A modifier's own press may not carry its meta state yet.
@@ -1646,9 +1646,11 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
         event.keyCode == KeyEvent.KEYCODE_CTRL_LEFT || event.keyCode == KeyEvent.KEYCODE_CTRL_RIGHT
       val meta = event.isMetaPressed ||
         event.keyCode == KeyEvent.KEYCODE_META_LEFT || event.keyCode == KeyEvent.KEYCODE_META_RIGHT
-      val modifierAlone = ctrl != meta && !event.isShiftPressed && !event.isAltPressed
+      val jumpModifierHeld = ctrl != meta && !event.isShiftPressed
+      val altKey =
+        event.keyCode == KeyEvent.KEYCODE_ALT_LEFT || event.keyCode == KeyEvent.KEYCODE_ALT_RIGHT
       when {
-        event.action == KeyEvent.ACTION_DOWN && modifierKey && modifierAlone -> {
+        event.action == KeyEvent.ACTION_DOWN && modifierKey && jumpModifierHeld -> {
           if (jumpModifierReported || !enabledHardwareCommands.contains("thread.jump.1")) return
           val callback = hardwareCommandCallback ?: return
           jumpModifierReported = true
@@ -1656,8 +1658,10 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
         }
         // A digit keeps the hints for the next jump; any other key makes this another shortcut.
         event.action == KeyEvent.ACTION_DOWN &&
-          modifierAlone &&
-          event.keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> {}
+          jumpModifierHeld &&
+          event.keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> {}
+        // Letting go of Alt leaves Ctrl or Meta held, which still jumps to the first nine.
+        event.action == KeyEvent.ACTION_UP && altKey && jumpModifierHeld -> {}
         event.action == KeyEvent.ACTION_DOWN || modifierKey -> releaseJumpModifier()
       }
     }
@@ -1674,6 +1678,8 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
       KeyEvent.KEYCODE_CTRL_RIGHT,
       KeyEvent.KEYCODE_META_LEFT,
       KeyEvent.KEYCODE_META_RIGHT,
+      KeyEvent.KEYCODE_ALT_LEFT,
+      KeyEvent.KEYCODE_ALT_RIGHT,
     )
 
     private fun hardwareCommandFor(event: KeyEvent): String? {
@@ -1690,6 +1696,8 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
         return when (event.keyCode) {
           KeyEvent.KEYCODE_I -> "toggleInspector"
           KeyEvent.KEYCODE_O -> "arrangeThreads"
+          in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 ->
+            "thread.jump.${event.keyCode - KeyEvent.KEYCODE_0 + 10}"
           else -> null
         }
       }
@@ -1709,6 +1717,7 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
         KeyEvent.KEYCODE_K -> "commandPalette"
         KeyEvent.KEYCODE_N -> "newTask"
         KeyEvent.KEYCODE_F -> "focusSearch"
+        KeyEvent.KEYCODE_J -> "thread.nextNeedsAttention"
         KeyEvent.KEYCODE_LEFT_BRACKET -> "back"
         KeyEvent.KEYCODE_BACKSLASH -> "toggleSidebar"
         in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 ->

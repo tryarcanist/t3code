@@ -202,6 +202,8 @@ export interface Preferences {
   readonly threadRowLayoutSetAt?: string;
   readonly workingShelfEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
+  /** Unset means on; `boringSidebarEnabled` wins when both are on. */
+  readonly flatSidebarEnabled?: boolean;
   readonly foldBackgroundUpdates?: boolean;
   /** Set once the Labs page's experimental-features notice is dismissed. */
   readonly labsWarningAccepted?: boolean;
@@ -329,6 +331,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadRowLayoutSetAt?: string;
     workingShelfEnabled?: boolean;
     boringSidebarEnabled?: boolean;
+    flatSidebarEnabled?: boolean;
     foldBackgroundUpdates?: boolean;
     labsWarningAccepted?: boolean;
     hiddenSettingsUnlocked?: boolean;
@@ -553,6 +556,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.boringSidebarEnabled === "boolean") {
     preferences.boringSidebarEnabled = parsed.boringSidebarEnabled;
+  }
+  if (typeof parsed.flatSidebarEnabled === "boolean") {
+    preferences.flatSidebarEnabled = parsed.flatSidebarEnabled;
   }
   if (typeof parsed.foldBackgroundUpdates === "boolean") {
     preferences.foldBackgroundUpdates = parsed.foldBackgroundUpdates;

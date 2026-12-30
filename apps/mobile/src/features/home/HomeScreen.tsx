@@ -482,6 +482,7 @@ export function HomeScreen(props: HomeScreenProps) {
     workingShelfEnabled,
     workingShelfExpanded,
     boringSidebarEnabled,
+    flatSidebarEnabled,
     collapsedProjectFolderKeys,
     toggledGroupKeys,
     toggleThreadGroup,
@@ -679,6 +680,7 @@ export function HomeScreen(props: HomeScreenProps) {
     props.visible && tabActive,
     selectThread,
     props.onSelectPendingTask,
+    selectedThreadKey,
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the list's visible range after commit to enable swipe gestures on those rows
   useEffect(() => {
@@ -730,7 +732,7 @@ export function HomeScreen(props: HomeScreenProps) {
           projectDisplayName={projectDisplayNameByKey.get(pendingScopeKey) ?? null}
           projectIconFallbacks={projectIconFallbacksByKey.get(pendingScopeKey)}
           environmentLabel={
-            environmentLabelsById.size > 1
+            !flatSidebarEnabled && environmentLabelsById.size > 1
               ? (environmentLabelsById.get(item.pendingTask.environmentId) ?? null)
               : null
           }
@@ -873,7 +875,7 @@ export function HomeScreen(props: HomeScreenProps) {
         providerInstance={resolveProviderInstance(thread)}
         providers={providersByEnvironmentId.get(thread.environmentId)}
         environmentLabel={
-          environmentLabelsById.size > 1
+          !flatSidebarEnabled && environmentLabelsById.size > 1
             ? (environmentLabelsById.get(thread.environmentId) ?? null)
             : null
         }
@@ -936,6 +938,7 @@ export function HomeScreen(props: HomeScreenProps) {
     snoozePresetsByEnvironmentId,
     rowPermissionsByEnvironmentId,
     environmentLabelsById,
+    flatSidebarEnabled,
     searchQuery: props.searchQuery,
     selectedThreadKey,
     selectionMode,

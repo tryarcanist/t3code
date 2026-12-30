@@ -99,13 +99,19 @@ class T3KeyboardCommandsView(
     }
 
   private fun altCommandFor(keyCode: Int): String? =
-    if (keyCode == KeyEvent.KEYCODE_O) "arrangeThreads" else null
+    when (keyCode) {
+      KeyEvent.KEYCODE_O -> "arrangeThreads"
+      in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 ->
+        "thread.jump.${keyCode - KeyEvent.KEYCODE_0 + 10}"
+      else -> null
+    }
 
   private fun plainCommandFor(keyCode: Int): String? =
-    if (keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9) {
-      "thread.jump.${keyCode - KeyEvent.KEYCODE_1 + 1}"
-    } else {
-      null
+    when (keyCode) {
+      KeyEvent.KEYCODE_J -> "thread.nextNeedsAttention"
+      in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 ->
+        "thread.jump.${keyCode - KeyEvent.KEYCODE_1 + 1}"
+      else -> null
     }
 }
 
@@ -119,13 +125,16 @@ class JumpModifierTracker(private val report: (held: Boolean) -> Boolean) {
   fun onKeyEvent(event: KeyEvent) {
     val down = event.action == KeyEvent.ACTION_DOWN
     val ctrlKey = isCtrlKey(event.keyCode)
-    val ctrlAlone = isCtrlAlone(event, ctrlKey)
+    val altKey = isAltKey(event.keyCode)
+    val jumpMod = isJumpModifier(event, ctrlKey)
     when {
-      down && ctrlKey && ctrlAlone -> {
+      down && (ctrlKey || altKey) && jumpMod -> {
         if (!reported) reported = report(true)
       }
+      // Releasing Alt while Ctrl stays held keeps the hints up.
+      !down && altKey && event.isCtrlPressed && !event.isShiftPressed && !event.isMetaPressed -> {}
       // A digit keeps the hints for the next jump; any other key makes this another shortcut.
-      down && ctrlAlone && event.keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> {}
+      down && jumpMod && event.keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> {}
       down || ctrlKey -> release()
     }
   }
@@ -133,11 +142,13 @@ class JumpModifierTracker(private val report: (held: Boolean) -> Boolean) {
   private fun isCtrlKey(keyCode: Int) =
     keyCode == KeyEvent.KEYCODE_CTRL_LEFT || keyCode == KeyEvent.KEYCODE_CTRL_RIGHT
 
+  private fun isAltKey(keyCode: Int) =
+    keyCode == KeyEvent.KEYCODE_ALT_LEFT || keyCode == KeyEvent.KEYCODE_ALT_RIGHT
+
   // The Ctrl key's own press may not carry the Ctrl meta state yet.
-  private fun isCtrlAlone(event: KeyEvent, ctrlKey: Boolean) =
+  private fun isJumpModifier(event: KeyEvent, ctrlKey: Boolean) =
     (event.isCtrlPressed || ctrlKey) &&
       !event.isShiftPressed &&
-      !event.isAltPressed &&
       !event.isMetaPressed
 
   fun release() {
