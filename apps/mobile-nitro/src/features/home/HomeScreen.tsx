@@ -28,6 +28,10 @@ import {
   toggleThreadGroupCollapse,
 } from "@t3tools/client-runtime/state/thread-groups";
 import { threadJumpHintLabels } from "@t3tools/client-runtime/thread-jump-hints";
+import {
+  resolveNextNeedsAttentionThreadKey,
+  threadNeedsAttention,
+} from "@t3tools/client-runtime/state/thread-status";
 import { computeThreadMoveAvailability } from "@t3tools/client-runtime/state/thread-order";
 import {
   areAllVisibleThreadsSelected,
@@ -558,7 +562,9 @@ function observeInbox(
 }
 
 const tracksInboxReturns = (preferences: Preferences) =>
-  preferences.workingShelfEnabled && !preferences.boringSidebarEnabled;
+  preferences.workingShelfEnabled &&
+  !preferences.boringSidebarEnabled &&
+  !preferences.flatSidebarEnabled;
 
 /**
  * Covered Chats holds its rows, but a thread's place in the inbox is set when it is seen to stop
@@ -898,8 +904,10 @@ function ChatsContent() {
 
   const now = useThreadListNow(threads, focused);
   const layoutTime = threadListLayoutTime({ threads, now, searchQuery: query });
-  const workingShelfEnabled = preferences.workingShelfEnabled;
   const boringSidebarEnabled = preferences.boringSidebarEnabled;
+  const flatSidebarEnabled = preferences.flatSidebarEnabled && !boringSidebarEnabled;
+  const workingShelfEnabled =
+    preferences.workingShelfEnabled && !boringSidebarEnabled && !flatSidebarEnabled;
   const activeReorderDisabled = workingShelfEnabled || boringSidebarEnabled;
   const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
   const { projectFolders, folderScopeByKey } = useMemo(() => {
@@ -1276,14 +1284,13 @@ function ChatsContent() {
     () => createThreadRowProviderInstanceResolver(providersByEnvironmentId),
     [providersByEnvironmentId],
   );
-  const threadRowLayout = useMemo(
-    () =>
-      withoutSidebarRowItem(
-        resolveSidebarRowLayout(preferences.threadRowLayout, MOBILE_DEFAULT_STORED_LAYOUT),
-        "terminals",
-      ),
-    [preferences.threadRowLayout],
-  );
+  const threadRowLayout = useMemo(() => {
+    const layout = withoutSidebarRowItem(
+      resolveSidebarRowLayout(preferences.threadRowLayout, MOBILE_DEFAULT_STORED_LAYOUT),
+      "terminals",
+    );
+    return flatSidebarEnabled ? withoutSidebarRowItem(layout, "environment") : layout;
+  }, [preferences.threadRowLayout, flatSidebarEnabled]);
   const syncingEnvironmentIds = useAtomValueWhileVisible(staleThreadRowEnvironmentIdsAtom, focused);
   const contextFor = useCallback(
     (item: ThreadListThreadRow): ThreadRowContext => {
@@ -1302,9 +1309,11 @@ function ChatsContent() {
         projectIconFallbacks: projectIconFallbacksByKey.get(projectKey),
         canOperate: operate?.canOperate ?? false,
         operateDenied: operate?.denied ?? false,
-        // Only rows from several environments name theirs.
+        // Only rows from several environments name theirs, and the flat list never does.
         environmentLabel:
-          environmentCount > 1 ? (labelByEnvironmentId.get(environmentId) ?? null) : null,
+          flatSidebarEnabled || environmentCount <= 1
+            ? null
+            : (labelByEnvironmentId.get(environmentId) ?? null),
         machine: listEnvironments.machineByEnvironmentId.get(environmentId),
         providers: listEnvironments.providersByEnvironmentId.get(environmentId),
         providerInstance: resolveProviderInstance(thread),
@@ -1339,6 +1348,7 @@ function ChatsContent() {
       projectDisplayNameByKey,
       projectIconFallbacksByKey,
       operateScopes,
+      flatSidebarEnabled,
       environmentCount,
       labelByEnvironmentId,
       listEnvironments,
@@ -1572,7 +1582,9 @@ function ChatsContent() {
             task: entry.pendingTask,
             showDivider: entry.showPendingDivider,
             environmentLabel:
-              environmentCount > 1 ? (labelByEnvironmentId.get(environmentId) ?? null) : null,
+              flatSidebarEnabled || environmentCount <= 1
+                ? null
+                : (labelByEnvironmentId.get(environmentId) ?? null),
             machine: machineByEnvironmentId.get(environmentId),
             sidebarPane: inSidebar,
             projectIconFallbacks: projectIconFallbacksByKey.get(
@@ -1701,6 +1713,7 @@ function ChatsContent() {
     listEnvironments,
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
+    flatSidebarEnabled,
     folderScopeByKey,
     preferredFolderProjectRef,
     toggleProjectFolder,
@@ -1760,6 +1773,34 @@ function ChatsContent() {
       kind: "thread",
       environmentId: entry.item.thread.environmentId,
       threadId: entry.item.thread.id,
+    });
+    return true;
+  });
+
+  useHardwareKeyboardCommand("thread.nextNeedsAttention", () => {
+    if (deletingSelection) return false;
+    const threadByKey = new Map<string, EnvironmentThreadShell>(
+      jumpRows.flatMap((row) => {
+        if (row.type !== "list-thread") return [];
+        const { thread } = row.item;
+        return [[`${thread.environmentId}:${thread.id}`, thread] as const];
+      }),
+    );
+    const key = resolveNextNeedsAttentionThreadKey({
+      orderedKeys: [...threadByKey.keys()],
+      currentKey: selectedThreadKey,
+      needsAttention: (candidate) => {
+        const thread = threadByKey.get(candidate);
+        return thread !== undefined && threadNeedsAttention(thread);
+      },
+    });
+    const target = key === null ? undefined : threadByKey.get(key);
+    if (target === undefined) return false;
+    if (selectionMode) cancelSelection();
+    openAppLink({
+      kind: "thread",
+      environmentId: target.environmentId,
+      threadId: target.id,
     });
     return true;
   });

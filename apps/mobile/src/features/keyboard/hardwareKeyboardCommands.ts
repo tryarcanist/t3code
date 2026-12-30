@@ -6,6 +6,7 @@ import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-con
 
 export type HardwareKeyboardCommand =
   | ThreadJumpKeybindingCommand
+  | "thread.nextNeedsAttention"
   | "commandPalette"
   | "paletteNext"
   | "palettePrevious"

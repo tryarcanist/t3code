@@ -120,7 +120,9 @@ export function HardwareKeyboardCommandProvider({
     commands.add("arrangeThreads");
     if (pathname !== "/" && !pathname.startsWith("/threads/")) {
       for (const command of commands) {
-        if (command.startsWith("thread.jump.")) commands.delete(command);
+        if (command.startsWith("thread.jump.") || command === "thread.nextNeedsAttention") {
+          commands.delete(command);
+        }
       }
     }
     if (pathname !== "/" || navigation.canGoBack()) commands.add("back");

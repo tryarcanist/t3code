@@ -15,10 +15,13 @@ export function useThreadListShelfPreferences() {
     loaded && preferencesResult.value.threadListSnoozedShelfExpanded === true;
   const settledShelfExpanded =
     loaded && preferencesResult.value.threadListSettledShelfExpanded === true;
-  const workingShelfEnabled = loaded && preferencesResult.value.workingShelfEnabled !== false;
+  const boringSidebarEnabled = loaded && preferencesResult.value.boringSidebarEnabled === true;
+  const flatSidebarEnabled =
+    loaded && preferencesResult.value.flatSidebarEnabled !== false && !boringSidebarEnabled;
+  const workingShelfEnabled =
+    loaded && preferencesResult.value.workingShelfEnabled !== false && !flatSidebarEnabled;
   const workingShelfExpanded =
     loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
-  const boringSidebarEnabled = loaded && preferencesResult.value.boringSidebarEnabled === true;
   const collapsedFolders = loaded
     ? preferencesResult.value.threadListCollapsedProjectFolders
     : null;
@@ -85,6 +88,7 @@ export function useThreadListShelfPreferences() {
     workingShelfEnabled,
     workingShelfExpanded,
     boringSidebarEnabled,
+    flatSidebarEnabled,
     collapsedProjectFolderKeys,
     toggledGroupKeys,
     toggleThreadGroup,

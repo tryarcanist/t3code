@@ -274,6 +274,7 @@ const Preferences = Schema.Struct({
   issueSavedViews: Schema.Array(IssueSavedView),
   workingShelfEnabled: Schema.Boolean,
   boringSidebarEnabled: Schema.Boolean,
+  flatSidebarEnabled: Schema.Boolean,
   foldBackgroundUpdates: Schema.Boolean,
   /** Set once the Labs page's experimental-features notice is dismissed. */
   labsWarningAccepted: Schema.Boolean,
@@ -357,6 +358,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   issueSavedViews: [],
   workingShelfEnabled: true,
   boringSidebarEnabled: false,
+  flatSidebarEnabled: true,
   foldBackgroundUpdates: false,
   labsWarningAccepted: false,
   hiddenSettingsUnlocked: false,
@@ -554,6 +556,7 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.boringSidebarEnabled,
       DEFAULT_PREFERENCES.boringSidebarEnabled,
     ),
+    flatSidebarEnabled: boolOr(record.flatSidebarEnabled, DEFAULT_PREFERENCES.flatSidebarEnabled),
     foldBackgroundUpdates: boolOr(
       record.foldBackgroundUpdates,
       DEFAULT_PREFERENCES.foldBackgroundUpdates,

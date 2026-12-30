@@ -42,6 +42,11 @@ export type ThreadListRowStatusInput = ThreadListStatusInput &
   ThreadUnseenCompletionInput &
   Parameters<typeof hasUnseenPermissionDenial>[0];
 
+export type ThreadNeedsAttentionInput = ThreadListRowStatusInput & {
+  readonly interactionMode?: EnvironmentThreadShell["interactionMode"] | undefined;
+  readonly hasActionableProposedPlan?: boolean | undefined;
+};
+
 export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolean {
   // A scheduled check that said nothing has no result to mark Done, but the one before it may.
   const completedAtMs =
@@ -121,6 +126,68 @@ export function resolveThreadListRowStatus(thread: ThreadListRowStatusInput): Th
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
   return hasUnseenRunFailure(thread) ? status : "ready";
+}
+
+function isLatestRunSettledForAttention(
+  latestRun: ThreadNeedsAttentionInput["latestRun"],
+  runtime: ThreadNeedsAttentionInput["runtime"],
+): boolean {
+  if (latestRun === null) return false;
+  if (
+    latestRun.status === "preparing" ||
+    latestRun.status === "queued" ||
+    latestRun.status === "starting" ||
+    latestRun.status === "running" ||
+    latestRun.status === "waiting"
+  ) {
+    return false;
+  }
+  return runtime?.activeRunId !== latestRun.runId;
+}
+
+/** Whether the thread waits on the user: a request, an unseen result or failure, or a ready plan. */
+export function threadNeedsAttention(thread: ThreadNeedsAttentionInput): boolean {
+  const request = resolveThreadRequest(thread);
+  if (request !== null) return true;
+  if (hasUnseenPermissionDenial(thread)) return true;
+  const status = resolveThreadListRowStatus(thread);
+  if (
+    status === "preparing" ||
+    status === "working" ||
+    status === "waiting" ||
+    status === "connecting" ||
+    status === "reconnecting" ||
+    status === "offline"
+  ) {
+    return false;
+  }
+  // The row status has already settled a failure the user has seen.
+  if (hasUnseenCompletion(thread) || status === "failed") return true;
+  return (
+    !thread.hasPendingUserInput &&
+    thread.interactionMode === "plan" &&
+    thread.hasActionableProposedPlan === true &&
+    isLatestRunSettledForAttention(thread.latestRun, thread.runtime)
+  );
+}
+
+/**
+ * The next key after `currentKey` that needs attention, wrapping around. Null when no other key
+ * does, so the caller stays put.
+ */
+export function resolveNextNeedsAttentionThreadKey<TKey extends string = string>(input: {
+  readonly orderedKeys: readonly TKey[];
+  readonly currentKey: TKey | null;
+  readonly needsAttention: (key: TKey) => boolean;
+}): TKey | null {
+  const { orderedKeys, currentKey, needsAttention } = input;
+  const currentIndex = currentKey === null ? -1 : orderedKeys.indexOf(currentKey);
+  if (currentIndex === -1) return orderedKeys.find((key) => needsAttention(key)) ?? null;
+  for (let offset = 1; offset < orderedKeys.length; offset += 1) {
+    const key = orderedKeys[(currentIndex + offset) % orderedKeys.length];
+    if (key !== undefined && needsAttention(key)) return key;
+  }
+  return null;
 }
 
 /** Whether a row steps back visually: it is busy, or it is read and has nothing new. */

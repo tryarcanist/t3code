@@ -6,6 +6,7 @@ import {
 
 export type HardwareKeyboardCommand =
   | ThreadJumpKeybindingCommand
+  | "thread.nextNeedsAttention"
   | "commandPalette"
   | "paletteNext"
   | "palettePrevious"

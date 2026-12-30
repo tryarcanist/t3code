@@ -96,7 +96,11 @@ import {
   filterCommandPaletteItems,
   nextPaletteIndex,
 } from "./commandPaletteItems.ts";
-import { type HardwareKeyboardCommand, threadJumpIndex } from "./hardwareKeyboardCommands.ts";
+import {
+  dispatchHardwareKeyboardCommand,
+  type HardwareKeyboardCommand,
+  threadJumpIndex,
+} from "./hardwareKeyboardCommands.ts";
 
 export const PALETTE_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "commandPalette",
@@ -123,6 +127,8 @@ const ACTION_ICONS: Readonly<Record<string, string>> = {
   settings: "gearshape",
   appearance: "paintbrush",
   toggleBoringSidebar: "folder",
+  toggleFlatSidebar: "text.alignleft",
+  nextNeedsAttention: "text.bubble",
   threadRows: "text.alignleft",
   environments: "desktopcomputer",
   scheduledTasks: "clock",
@@ -315,6 +321,10 @@ function OpenCommandPaletteContent() {
   const threads = useAtomValue(paletteThreadShellsAtom);
   const draft = useAtomValue(newChatDraftAtom);
   const boringSidebarEnabled = useAtomValue(preferencesAtom, (prefs) => prefs.boringSidebarEnabled);
+  const flatSidebarEnabled = useAtomValue(
+    preferencesAtom,
+    (prefs) => prefs.flatSidebarEnabled && !prefs.boringSidebarEnabled,
+  );
 
   const selection = useAtomValue(selectionAtom);
   const inputRef = useRef<TextInputRef | null>(null);
@@ -538,7 +548,44 @@ function OpenCommandPaletteContent() {
         "project folders",
         m(msg("Boring sidebar (group by project)")),
       ],
-      run: () => void savePreferences({ boringSidebarEnabled: !boringSidebarEnabled }),
+      run: () =>
+        void savePreferences(
+          boringSidebarEnabled
+            ? { boringSidebarEnabled: false }
+            : { boringSidebarEnabled: true, flatSidebarEnabled: false },
+        ),
+    });
+    actions.push({
+      key: "toggleFlatSidebar",
+      kind: "action",
+      title: flatSidebarEnabled ? m(msg("Turn off flat sidebar")) : m(msg("Turn on flat sidebar")),
+      searchTerms: [
+        "toggle flat sidebar",
+        "flat thread list",
+        "hide machine names",
+        m(msg("Flat sidebar")),
+      ],
+      run: () =>
+        void savePreferences(
+          flatSidebarEnabled
+            ? { flatSidebarEnabled: false }
+            : { flatSidebarEnabled: true, boringSidebarEnabled: false },
+        ),
+    });
+    actions.push({
+      key: "nextNeedsAttention",
+      kind: "action",
+      title: m(msg("Next thread needing attention")),
+      searchTerms: [
+        "needs attention",
+        "needs you",
+        "unread",
+        "approval",
+        "waiting",
+        "next thread",
+        "jump",
+      ],
+      run: () => void dispatchHardwareKeyboardCommand("thread.nextNeedsAttention"),
     });
 
     if (canTriage && triageEnvironmentId !== null) {
@@ -680,6 +727,7 @@ function OpenCommandPaletteContent() {
     activeThread,
     activeThreadRef,
     boringSidebarEnabled,
+    flatSidebarEnabled,
     canMoveWorkspace,
     shareWithGuestAllowed,
     canTriage,

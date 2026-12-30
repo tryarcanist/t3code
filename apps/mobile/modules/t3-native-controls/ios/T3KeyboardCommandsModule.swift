@@ -60,6 +60,7 @@ public final class T3KeyboardCommandsView: ExpoView {
       enabledCommand("toggleSidebar", input: "\\", modifiers: .command, action: #selector(handleToggleSidebar), title: "Toggle Sidebar"),
       enabledCommand("cycleHost", input: "h", modifiers: [.command, .shift], action: #selector(cycleHost), title: "Next Machine"),
       enabledCommand("arrangeThreads", input: "o", modifiers: [.command, .alternate], action: #selector(arrangeThreads), title: "Arrange Threads"),
+      enabledCommand("thread.nextNeedsAttention", input: "j", modifiers: .command, action: #selector(nextNeedsAttention), title: "Next Thread Needing Attention"),
     ].compactMap { $0 }
     if isPad {
       commands += (1...9).compactMap { index in
@@ -69,6 +70,15 @@ public final class T3KeyboardCommandsView: ExpoView {
           modifiers: .command,
           action: #selector(jumpToThread(_:)),
           title: "Go to Thread \(index)"
+        )
+      }
+      commands += (0...9).compactMap { digit in
+        enabledCommand(
+          "thread.jump.\(10 + digit)",
+          input: String(digit),
+          modifiers: [.command, .alternate],
+          action: #selector(jumpToExtendedThread(_:)),
+          title: "Go to Thread \(10 + digit)"
         )
       }
     }
@@ -158,6 +168,11 @@ public final class T3KeyboardCommandsView: ExpoView {
     guard let input = sender.input else { return }
     emit("thread.jump.\(input)")
   }
+  @objc private func jumpToExtendedThread(_ sender: UIKeyCommand) {
+    guard let input = sender.input, let digit = Int(input) else { return }
+    emit("thread.jump.\(10 + digit)")
+  }
+  @objc private func nextNeedsAttention() { emit("thread.nextNeedsAttention") }
   @objc private func focusSearch() { emit("focusSearch") }
   @objc private func goBack() { emit("back") }
   @objc private func openFiles() { emit("files") }
@@ -197,13 +212,13 @@ private extension UIView {
   }
 }
 
-/// Reports ⌘ held on its own. It reads every key press in `UIApplication.sendEvent`, because a
+/// Reports ⌘ held on its own or with ⌥. It reads every key press in `UIApplication.sendEvent`, because a
 /// focused text field takes presses before any responder of ours would see them.
 final class T3JumpModifierMonitor {
   private static let monitors = NSHashTable<T3JumpModifierMonitor>.weakObjects()
   private static let digitKeys: Set<UIKeyboardHIDUsage> = [
-    .keyboard1, .keyboard2, .keyboard3, .keyboard4, .keyboard5, .keyboard6, .keyboard7,
-    .keyboard8, .keyboard9,
+    .keyboard0, .keyboard1, .keyboard2, .keyboard3, .keyboard4, .keyboard5, .keyboard6,
+    .keyboard7, .keyboard8, .keyboard9,
   ]
   private static let installSendEventHook: Void = {
     guard
@@ -243,12 +258,13 @@ final class T3JumpModifierMonitor {
     for press in event.allPresses {
       guard let key = press.key else { continue }
       let isCommand = key.keyCode == .keyboardLeftGUI || key.keyCode == .keyboardRightGUI
+      let isOption = key.keyCode == .keyboardLeftAlt || key.keyCode == .keyboardRightAlt
       switch press.phase {
       case .began:
         if isCommand {
-          set(key.modifierFlags.subtracting([.command, .alphaShift, .numericPad]).isEmpty)
-        } else if !T3JumpModifierMonitor.digitKeys.contains(key.keyCode) {
-          // Any key but a digit makes this another shortcut; a digit keeps the hints up.
+          set(key.modifierFlags.subtracting([.command, .alternate, .alphaShift, .numericPad]).isEmpty)
+        } else if !isOption, !T3JumpModifierMonitor.digitKeys.contains(key.keyCode) {
+          // Any key but ⌥ or a digit makes this another shortcut; those keep the hints up.
           set(false)
         }
       case .ended, .cancelled:

@@ -66,8 +66,14 @@ public final class T3HardwareKeyboardManager {
     add("toggleInspector", "i", [.command, .alternate], "Toggle Inspector")
     add("cycleHost", "h", [.command, .shift], "Next Machine")
     add("arrangeThreads", "o", [.command, .alternate], "Arrange Threads")
+    add("thread.nextNeedsAttention", "j", .command, "Next Thread Needing Attention")
     for index in 1...9 {
       add("thread.jump.\(index)", String(index), .command, "Go to Thread \(index)")
+    }
+    for digit in 0...9 {
+      add(
+        "thread.jump.\(10 + digit)", String(digit), [.command, .alternate],
+        "Go to Thread \(10 + digit)")
     }
 
     cachedCommands = commands
@@ -119,13 +125,13 @@ private extension UIView {
   }
 }
 
-/// Reports ⌘ held on its own. It reads every key press in `UIApplication.sendEvent`, because a
+/// Reports ⌘ or ⌥⌘ held on its own. It reads every key press in `UIApplication.sendEvent`, because a
 /// focused text field takes presses before any responder of ours would see them.
 final class T3JumpModifierMonitor {
   private static let monitors = NSHashTable<T3JumpModifierMonitor>.weakObjects()
   private static let digitKeys: Set<UIKeyboardHIDUsage> = [
-    .keyboard1, .keyboard2, .keyboard3, .keyboard4, .keyboard5, .keyboard6, .keyboard7,
-    .keyboard8, .keyboard9,
+    .keyboard0, .keyboard1, .keyboard2, .keyboard3, .keyboard4, .keyboard5, .keyboard6,
+    .keyboard7, .keyboard8, .keyboard9,
   ]
   private static let installSendEventHook: Void = {
     guard
@@ -165,12 +171,14 @@ final class T3JumpModifierMonitor {
     for press in event.allPresses {
       guard let key = press.key else { continue }
       let isCommand = key.keyCode == .keyboardLeftGUI || key.keyCode == .keyboardRightGUI
+      let isOption = key.keyCode == .keyboardLeftAlt || key.keyCode == .keyboardRightAlt
       switch press.phase {
       case .began:
         if isCommand {
-          set(key.modifierFlags.subtracting([.command, .alphaShift, .numericPad]).isEmpty)
-        } else if !T3JumpModifierMonitor.digitKeys.contains(key.keyCode) {
-          // Any key but a digit makes this another shortcut; a digit keeps the hints up.
+          set(
+            key.modifierFlags.subtracting([.command, .alternate, .alphaShift, .numericPad]).isEmpty)
+        } else if !isOption, !T3JumpModifierMonitor.digitKeys.contains(key.keyCode) {
+          // Any key but Option or a digit makes this another shortcut; a digit keeps the hints up.
           set(false)
         }
       case .ended, .cancelled:

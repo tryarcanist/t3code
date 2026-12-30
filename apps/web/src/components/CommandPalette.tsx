@@ -310,6 +310,7 @@ import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { triggerNextNeedsAttention } from "./Sidebar.logic";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
@@ -496,6 +497,8 @@ function OpenCommandPaletteDialog(props: {
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const sidebarFlatModeEnabled = useClientSettings((settings) => settings.sidebarFlatModeEnabled);
+  const flatSidebarActive = sidebarFlatModeEnabled && !boringSidebarEnabled;
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
   });
@@ -1965,7 +1968,51 @@ function OpenCommandPaletteDialog(props: {
       gt`Boring sidebar (group by project)`,
     ],
     icon: <FolderIcon className={ITEM_ICON_CLASS} />,
-    run: () => updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled }),
+    run: () =>
+      updateClientSettings(
+        boringSidebarEnabled
+          ? { boringSidebarEnabled: false }
+          : { boringSidebarEnabled: true, sidebarFlatModeEnabled: false },
+      ),
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-flat-sidebar",
+    title: flatSidebarActive ? gt`Turn off flat sidebar` : gt`Turn on flat sidebar`,
+    searchTerms: [
+      "toggle flat sidebar",
+      "flat thread list",
+      "hide machine names",
+      gt`Flat sidebar`,
+    ],
+    icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+    run: () =>
+      updateClientSettings(
+        flatSidebarActive
+          ? { sidebarFlatModeEnabled: false }
+          : { sidebarFlatModeEnabled: true, boringSidebarEnabled: false },
+      ),
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:next-needs-attention",
+    title: gt`Next thread needing attention`,
+    searchTerms: [
+      "needs attention",
+      "needs you",
+      "unread",
+      "approval",
+      "waiting",
+      "next thread",
+      "jump",
+    ],
+    icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "thread.nextNeedsAttention",
+    run: async () => {
+      triggerNextNeedsAttention();
+    },
   });
 
   if (environments.some((environment) => environment.serverConfig !== null)) {

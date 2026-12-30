@@ -19,15 +19,21 @@ export function useThreadRowLayout() {
       ? (preferences.value.threadRowLayout ?? EMPTY_LAYOUT)
       : EMPTY_LAYOUT,
   );
-  // The thread list does not track terminals, so the item never takes a line here.
-  return useMemo(
-    () =>
-      withoutSidebarRowItem(
-        resolveSidebarRowLayout(stored, MOBILE_DEFAULT_STORED_LAYOUT),
-        "terminals",
-      ),
-    [stored],
+  const flatSidebarEnabled = useAtomValue(
+    mobilePreferencesAtom,
+    (preferences) =>
+      AsyncResult.isSuccess(preferences) &&
+      preferences.value.flatSidebarEnabled !== false &&
+      preferences.value.boringSidebarEnabled !== true,
   );
+  return useMemo(() => {
+    // The thread list does not track terminals, so the item never takes a line here.
+    const layout = withoutSidebarRowItem(
+      resolveSidebarRowLayout(stored, MOBILE_DEFAULT_STORED_LAYOUT),
+      "terminals",
+    );
+    return flatSidebarEnabled ? withoutSidebarRowItem(layout, "environment") : layout;
+  }, [stored, flatSidebarEnabled]);
 }
 
 export function useThreadSwipes() {

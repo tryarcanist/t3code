@@ -83,7 +83,11 @@ import {
   type CommandPaletteItem,
   type CommandPaletteResult,
 } from "./commandPaletteItems";
-import { parseActiveThreadPath, type HardwareKeyboardCommand } from "./hardwareKeyboardCommands";
+import {
+  dispatchHardwareKeyboardCommand,
+  parseActiveThreadPath,
+  type HardwareKeyboardCommand,
+} from "./hardwareKeyboardCommands";
 import { threadJumpIndex } from "./threadKeyboardShortcuts";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { openSettings } from "../settings/settings-navigation";
@@ -108,6 +112,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   settings: "gearshape",
   appearance: "paintbrush",
   toggleBoringSidebar: "folder",
+  toggleFlatSidebar: "line.3.horizontal",
   environments: "desktopcomputer",
   usage: "chart.bar.xaxis",
   wrapped: "star",
@@ -265,6 +270,11 @@ export function CommandPalette(props: {
   const boringSidebarEnabled = useAtomValue(mobilePreferencesAtom, (prefs) =>
     AsyncResult.isSuccess(prefs) ? prefs.value.boringSidebarEnabled === true : null,
   );
+  const flatSidebarEnabled = useAtomValue(mobilePreferencesAtom, (prefs) =>
+    AsyncResult.isSuccess(prefs)
+      ? prefs.value.flatSidebarEnabled !== false && prefs.value.boringSidebarEnabled !== true
+      : null,
+  );
   const environments = useWorkspaceEnvironments();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const [query, setQuery] = useState("");
@@ -349,6 +359,13 @@ export function CommandPalette(props: {
         title: gt`Arrange threads`,
         searchTerms: ["reorder", "organize", "pin", "group", "sort"],
         run: () => runCommand("arrangeThreads"),
+      },
+      {
+        key: "nextNeedsAttention",
+        kind: "action",
+        title: gt`Next thread needing attention`,
+        searchTerms: ["next", "attention", "needs input", "approval", "waiting", "unread"],
+        run: () => void dispatchHardwareKeyboardCommand("thread.nextNeedsAttention"),
       },
       {
         key: "addProject",
@@ -441,7 +458,26 @@ export function CommandPalette(props: {
           "project folders",
           gt`Boring sidebar (group by project)`,
         ],
-        run: () => void savePreferences({ boringSidebarEnabled: !boringSidebarEnabled }),
+        run: () =>
+          void savePreferences(
+            boringSidebarEnabled
+              ? { boringSidebarEnabled: false }
+              : { boringSidebarEnabled: true, flatSidebarEnabled: false },
+          ),
+      });
+    }
+    if (flatSidebarEnabled !== null) {
+      actions.push({
+        key: "toggleFlatSidebar",
+        kind: "action",
+        title: flatSidebarEnabled ? gt`Turn off flat sidebar` : gt`Turn on flat sidebar`,
+        searchTerms: ["toggle flat sidebar", "flat list", "all machines", gt`Flat sidebar`],
+        run: () =>
+          void savePreferences(
+            flatSidebarEnabled
+              ? { flatSidebarEnabled: false }
+              : { flatSidebarEnabled: true, boringSidebarEnabled: false },
+          ),
       });
     }
     if (canTriage) {
@@ -610,6 +646,7 @@ export function CommandPalette(props: {
     activeThread,
     activeThreadRef,
     boringSidebarEnabled,
+    flatSidebarEnabled,
     savePreferences,
     environments.length,
     canTriage,

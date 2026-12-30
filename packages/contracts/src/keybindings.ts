@@ -17,6 +17,16 @@ export const THREAD_JUMP_KEYBINDING_COMMANDS = [
   "thread.jump.7",
   "thread.jump.8",
   "thread.jump.9",
+  "thread.jump.10",
+  "thread.jump.11",
+  "thread.jump.12",
+  "thread.jump.13",
+  "thread.jump.14",
+  "thread.jump.15",
+  "thread.jump.16",
+  "thread.jump.17",
+  "thread.jump.18",
+  "thread.jump.19",
 ] as const;
 export type ThreadJumpKeybindingCommand = (typeof THREAD_JUMP_KEYBINDING_COMMANDS)[number];
 
@@ -40,6 +50,7 @@ const THREAD_KEYBINDING_COMMANDS = [
   "thread.editQueuedMessage",
   "thread.previous",
   "thread.next",
+  "thread.nextNeedsAttention",
   "thread.previousTurn",
   "thread.nextTurn",
   "thread.recent.next",

@@ -133,6 +133,25 @@ export function GeneralScreen() {
         title={m(msg("Sidebar"))}
         footer={m(
           msg(
+            "Show every unsettled thread across all machines in one flat list with no project headers or machine names.",
+          ),
+        )}
+      >
+        <ToggleRow
+          title={m(msg("Flat sidebar"))}
+          value={preferences.flatSidebarEnabled && !preferences.boringSidebarEnabled}
+          onChange={(flatSidebarEnabled) =>
+            void savePreferences(
+              flatSidebarEnabled
+                ? { flatSidebarEnabled: true, boringSidebarEnabled: false }
+                : { flatSidebarEnabled: false },
+            )
+          }
+        />
+      </GroupedSection>
+      <GroupedSection
+        footer={m(
+          msg(
             "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
           ),
         )}
@@ -153,7 +172,13 @@ export function GeneralScreen() {
         <ToggleRow
           title={m(msg("Boring sidebar (group by project)"))}
           value={preferences.boringSidebarEnabled}
-          onChange={(boringSidebarEnabled) => void savePreferences({ boringSidebarEnabled })}
+          onChange={(boringSidebarEnabled) =>
+            void savePreferences(
+              boringSidebarEnabled
+                ? { boringSidebarEnabled: true, flatSidebarEnabled: false }
+                : { boringSidebarEnabled: false },
+            )
+          }
         />
       </GroupedSection>
       <GroupedSection title={m(msg("New threads"))}>

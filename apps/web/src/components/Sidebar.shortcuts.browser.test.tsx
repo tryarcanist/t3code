@@ -29,6 +29,8 @@ vi.mock(import("~/state/server"), async (original) => {
   const keybindings = compileResolvedKeybindingsConfig([
     { key: "mod+shift+]", command: "thread.next", when: "!previewFocus && !previewOpen" },
     { key: "mod+1", command: "thread.jump.1", when: "!previewFocus" },
+    { key: "mod+alt+0", command: "thread.jump.10", when: "!previewFocus" },
+    { key: "mod+j", command: "thread.nextNeedsAttention" },
     { key: "ctrl+e", command: "thread.next", when: "!terminalFocus" },
     { key: "ctrl+q", command: "thread.previous", when: "!terminalFocus" },
   ]);
@@ -72,4 +74,51 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
   input.focus();
   await userEvent.keyboard("{Meta>}1{/Meta}");
   expect(app.router.history.location.pathname).toBe(path(second.id));
+});
+
+it("jumps to threads needing attention in sidebar order and to the tenth thread", async () => {
+  const needsAttention = new Set(["b", "d"]);
+  const threads = [..."abcdefghij"].map((letter) => ({
+    ...threadWithHistory(`thread-${letter}`, 1),
+    ...(needsAttention.has(letter)
+      ? {
+          pendingBackgroundTasks: [
+            { taskId: "login", kind: "command" as const, awaited: true, needsUserAction: true },
+          ] as const,
+        }
+      : {}),
+  }));
+  using _environment = installFakeEnvironment(threads);
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  await page.viewport(1400, 900);
+  const path = (letter: string) => `/${ENVIRONMENT_ID}/thread-${letter}`;
+  await using app = await openApp(path("a"));
+  await userEvent.click(page.getByTestId("composer-editor"));
+  // The last press wraps past the end of the list.
+  for (const letter of ["b", "d", "b"]) {
+    await userEvent.keyboard("{Meta>}j{/Meta}");
+    await vi.waitFor(() => expect(app.router.history.location.pathname).toBe(path(letter)));
+  }
+  await userEvent.keyboard("{Meta>}{Alt>}0{/Alt}{/Meta}");
+  await vi.waitFor(() => expect(app.router.history.location.pathname).toBe(path("j")));
+});
+
+it("stays put, but keeps the key from the browser, when no thread needs attention", async () => {
+  const threads = ["thread-a", "thread-b"].map((name) => threadWithHistory(name, 1));
+  using _environment = installFakeEnvironment(threads);
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  await page.viewport(1400, 900);
+  const path = `/${ENVIRONMENT_ID}/thread-a`;
+  await using app = await openApp(path);
+  await userEvent.click(page.getByTestId("composer-editor"));
+  const event = new KeyboardEvent("keydown", {
+    key: "j",
+    code: "KeyJ",
+    metaKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  document.body.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(app.router.history.location.pathname).toBe(path);
 });
