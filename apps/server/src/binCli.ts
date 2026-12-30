@@ -25,6 +25,7 @@ import type { doctorCommand } from "./cli/doctor.ts";
 import type { environmentCommand } from "./cli/environment.ts";
 import type { feedbackCommand } from "./cli/feedback.ts";
 import type { installCommand } from "./cli/install.ts";
+import type { keybindingsCommand } from "./cli/keybindings.ts";
 import type { pairCommand } from "./cli/pair.ts";
 import type { policyCommand } from "./cli/policy.ts";
 import type { projectCommand } from "./cli/project.ts";
@@ -148,6 +149,7 @@ type LoadedCliSubcommand =
   | typeof sshHelperCommand
   | typeof servicePreflightCommand
   | typeof settingsCommand
+  | typeof keybindingsCommand
   | typeof themeCommand
   | typeof traceCommand
   | typeof doctorCommand
@@ -312,6 +314,11 @@ function makeSubcommandEntries(
       name: "settings",
       description: "Read and change this machine's client settings.",
       load: () => import("./cli/settings.ts").then((m) => m.settingsCommand),
+    },
+    {
+      name: "keybindings",
+      description: "Read and change keyboard shortcuts.",
+      load: () => import("./cli/keybindings.ts").then((m) => m.keybindingsCommand),
     },
     {
       name: "theme",
