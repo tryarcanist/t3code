@@ -1,3 +1,14 @@
+## Fork rules (tryarcanist/t3code)
+
+This repo is Arcanist's fork of `pingdotgg/t3code`.
+
+- PRs always target the fork: `gh pr create -R tryarcanist/t3code --base main`. Never `pingdotgg/t3code`, which `gh` picks by default.
+- Fleet clones fetch `main` only: `remote.origin.fetch = +refs/heads/main:refs/remotes/origin/main`.
+- Sync upstream: `scripts/fork/sync-upstream.sh` merges `upstream/main` into fork `main`, so fleet clones fast-forward. On conflicts it lists the files and pushes nothing.
+- Build and install the local server: `scripts/fork/install-server.sh`.
+- Build the Pro desktop app: `scripts/fork/install-desktop.sh --stage-only`. Use `--swap --yes` only after confirming with Josiah: swapping restarts running threads. The script unsets `T3CODE_DESKTOP_UPDATE_REPOSITORY` and `GITHUB_REPOSITORY`, so the build has no `app-update.yml` and stock auto-update stays off.
+- Update every machine to fork `main`: `scripts/fork/update-fleet.sh`. Add `--swap-pro` to also swap the Pro desktop app and its background server.
+
 # T3 Code
 
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server connects web, desktop, and mobile clients to provider CLIs and SDKs.
