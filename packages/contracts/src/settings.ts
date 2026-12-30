@@ -741,6 +741,13 @@ export const CLIENT_LABS_SETTING_KEYS = [
   "foldBackgroundUpdates",
 ] as const satisfies ReadonlyArray<keyof ClientSettings>;
 export type ClientSettingsPatch = Partial<ClientSettings>;
+/**
+ * Only the keys a patch carries. Fields use their decoded side because `optionalKey` alone keeps
+ * each decoding default, which would fill in missing keys and reset the settings they name.
+ */
+export const ClientSettingsPatchSchema = ClientSettingsSchema.mapFields((fields) =>
+  Struct.map(Struct.map(fields, Schema.toType), Schema.optionalKey),
+);
 
 export const DEFAULT_CLIENT_SETTINGS: ClientSettings = Schema.decodeSync(ClientSettingsSchema)({});
 

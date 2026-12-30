@@ -35,6 +35,8 @@ export const WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS = {
   providerCatalogDigests: true,
   providerStatusDeltas: true,
   modelCapabilityProfiles: true,
+  // Desktop already watches `client-settings.json` over IPC.
+  clientSettingsPatches: typeof window === "undefined" || window.desktopBridge === undefined,
 } satisfies ServerConfigSubscriptionOptions;
 
 const layerProvidedConnectionPlatform = ConnectionPlatform.layer.pipe(Layer.provide(Runtime.layer));

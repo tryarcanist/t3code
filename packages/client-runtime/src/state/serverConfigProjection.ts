@@ -6,6 +6,7 @@ import {
   expandCompactServerConfig,
   expandProviderModelCapabilities,
   type ServerConfig,
+  type ServerConfigClientSettingsPatchedPayload,
   type ServerConfigStreamEvent,
 } from "@t3tools/contracts/server";
 import { applyServerSettingsWirePatch } from "@t3tools/contracts/settings";
@@ -17,6 +18,8 @@ export interface ServerConfigProjection {
   readonly config: ServerConfig;
   readonly latestEvent: ServerConfigStreamEvent;
   readonly source: "cache" | "live";
+  /** Outlives later events, which can arrive before a subscriber reads the patch. Never cached. */
+  readonly latestClientSettingsPatch?: ServerConfigClientSettingsPatchedPayload | undefined;
 }
 
 /**
@@ -231,6 +234,7 @@ export function applyServerConfigProjection(
         heldPressure !== undefined && event.config.environment.capabilities.hostPressure === true
           ? heldPressure
           : undefined;
+      const carriedPatch = Option.getOrUndefined(current)?.latestClientSettingsPatch;
       const config: ServerConfig = {
         ...event.config,
         providers: withHeldProviderCatalogs(
@@ -246,10 +250,12 @@ export function applyServerConfigProjection(
         config: Option.isSome(current) ? reuseUnchanged(current.value.config, config) : config,
         latestEvent: event,
         source: "live" as const,
+        ...(carriedPatch === undefined ? {} : { latestClientSettingsPatch: carriedPatch }),
       });
     }
     case "keybindingsUpdated":
       return Option.map(current, (projection) => ({
+        ...projection,
         config: {
           ...projection.config,
           keybindings: reuseUnchanged(projection.config.keybindings, event.payload.keybindings),
@@ -267,6 +273,7 @@ export function applyServerConfigProjection(
             ? event.payload.providers
             : applyServerProviderDeltas(previous, event.payload.providers);
         return {
+          ...projection,
           config: {
             ...projection.config,
             providers: reuseUnchanged(previous, withHeldProviderCatalogs(previous, providers)),
@@ -286,6 +293,7 @@ export function applyServerConfigProjection(
           ...(relayTracingAllowed === undefined ? {} : { relayTracingAllowed }),
         });
         return {
+          ...projection,
           config:
             settings === projection.config.settings &&
             observability === projection.config.observability
@@ -297,6 +305,7 @@ export function applyServerConfigProjection(
       });
     case "environmentThemesUpdated":
       return Option.map(current, (projection) => ({
+        ...projection,
         config: {
           ...projection.config,
           // Kept when empty: undefined means the theme event has not arrived yet.
@@ -313,6 +322,7 @@ export function applyServerConfigProjection(
         if (calm && projection.config.hostPressure === undefined) return current;
         const { hostPressure: _previous, ...config } = projection.config;
         return Option.some({
+          ...projection,
           config: calm
             ? config
             : {
@@ -330,11 +340,12 @@ export function applyServerConfigProjection(
           // Omit rather than set undefined, so a reconnect snapshot still reuses this config.
           if (!Object.hasOwn(projection.config, "usageLimitSources")) return current;
           const { usageLimitSources: _previous, ...config } = projection.config;
-          return Option.some({ config, latestEvent: event, source: "live" });
+          return Option.some({ ...projection, config, latestEvent: event, source: "live" });
         }
         const usageLimitSources = reuseUnchanged(previous, event.payload.sources);
         if (usageLimitSources === previous) return current;
         return Option.some({
+          ...projection,
           config: { ...projection.config, usageLimitSources },
           latestEvent: event,
           source: "live",
@@ -392,6 +403,7 @@ export function applyServerConfigProjection(
           };
         }
         return {
+          ...projection,
           config: reuseUnchanged(projection.config, next),
           latestEvent: event,
           source: "live",
@@ -421,10 +433,18 @@ export function applyServerConfigProjection(
           }
         }
         return {
+          ...projection,
           config: next,
           latestEvent: event,
           source: "live",
         };
       });
+    case "clientSettingsPatched":
+      return Option.map(current, (projection) => ({
+        ...projection,
+        latestEvent: event,
+        latestClientSettingsPatch: event.payload,
+        source: "live",
+      }));
   }
 }

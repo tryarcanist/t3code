@@ -81,6 +81,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts/server";
 import {
+  DEFAULT_CLIENT_SETTINGS,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   ServerSettingsUpdateResult,
   applyServerSettingsWirePatch,
@@ -130,7 +131,10 @@ import {
   applyThreadStreamItem,
   initialThreadStreamState,
 } from "../../../packages/client-runtime/src/state/threadStream.ts";
+import { patchClientSettingsFile } from "./cli/settings.ts";
+import * as ClientSettings from "./clientSettings.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as ServerConfig from "./config.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
@@ -440,6 +444,7 @@ const makeLayerConfigSources = () => {
     McpProviderSessions.layer,
     EventLoopMonitor.layer,
     Keybindings.layer,
+    ClientSettings.layer,
     EnvironmentTheme.layer,
     ProviderInstanceRegistry.layerEmpty,
     ExternalLauncher.layer,
@@ -4769,6 +4774,107 @@ it.effect(
       if (changedBootstrap.type !== "compactSnapshot") return;
       assert.isTrue(expandCompactServerConfig(changedBootstrap.config).settings.defaultAutoPull);
       yield* server.write(0, { _tag: "Interrupt", requestId: changedId, interruptors: [] });
+    }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.live(
+  "subscribeServerConfig sends clientSettingsPatched only to opted-in clients and only for changed keys",
+  () =>
+    Effect.gen(function* () {
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const scopes = [AuthOrchestrationReadScope, AuthSettingsWriteScope];
+      const services = Layer.mergeAll(
+        layerServerConfigRpcServices("client-settings-test"),
+        overrideService(ProviderRegistry.ProviderRegistry, {
+          getProviders: Effect.succeed([]),
+          streamChanges: Stream.never,
+        }),
+      );
+      const optedInId = RpcMessage.RequestId("client-settings-opted-in");
+      const legacyId = RpcMessage.RequestId("client-settings-legacy");
+      const optedInEvents = yield* Queue.unbounded<
+        ServerConfigStreamEvent,
+        CompactConfigRpcError
+      >();
+      const legacyEvents = yield* Queue.unbounded<ServerConfigStreamEvent, CompactConfigRpcError>();
+      const unaryReplies = yield* Queue.unbounded<
+        readonly [string, CompactConfigRpcSuccess],
+        CompactConfigRpcError
+      >();
+      const streamQueues = new Map([
+        [optedInId, optedInEvents],
+        [legacyId, legacyEvents],
+      ]);
+      const server = yield* RpcServer.makeNoSerialization(compactConfigRpcs, {
+        ...WS_RPC_SERVER_OPTIONS,
+        onFromServer: makeCompactConfigResponseHandler(streamQueues, unaryReplies),
+      }).pipe(
+        Effect.provide(
+          makeServerConfigRpcLayer("client-settings", scopes).pipe(
+            Layer.provide(services),
+            Layer.merge(RpcAuthorization.layer(scopes)),
+          ),
+        ),
+      );
+      const subscribe = (id: RpcMessage.RequestId, clientSettingsPatches: boolean) =>
+        server.write(0, {
+          _tag: "Request",
+          id,
+          tag: WS_METHODS.subscribeServerConfig,
+          // The themes event follows the snapshot, so it marks the live streams as subscribed.
+          payload: {
+            environmentThemes: true,
+            ...(clientSettingsPatches ? { clientSettingsPatches } : {}),
+          },
+          headers: Headers.empty,
+        });
+      const takeThrough = Effect.fnUntraced(function* (
+        id: RpcMessage.RequestId,
+        type: ServerConfigStreamEvent["type"],
+      ) {
+        const events: ServerConfigStreamEvent[] = [];
+        while (events.at(-1)?.type !== type) {
+          events.push(yield* Queue.take(streamQueues.get(id)!));
+          yield* server.write(0, { _tag: "Ack", requestId: id });
+        }
+        return events;
+      });
+      const patches = (events: ReadonlyArray<ServerConfigStreamEvent>) =>
+        events.flatMap((event) =>
+          event.type === "clientSettingsPatched" ? [event.payload.patch] : [],
+        );
+
+      yield* subscribe(optedInId, true);
+      yield* subscribe(legacyId, false);
+      const initial = yield* takeThrough(optedInId, "environmentThemesUpdated");
+      assert.deepEqual(patches(initial), []);
+      yield* takeThrough(legacyId, "environmentThemesUpdated");
+
+      const wordWrap = !DEFAULT_CLIENT_SETTINGS.wordWrap;
+      yield* patchClientSettingsFile(stateDir, { wordWrap });
+      assert.deepEqual(patches(yield* takeThrough(optedInId, "clientSettingsPatched")), [
+        { wordWrap },
+      ]);
+
+      // Rewriting the same value or editing a device-only key must emit nothing; the next event must be the next distinct relayable change.
+      yield* patchClientSettingsFile(stateDir, {
+        wordWrap,
+        voiceMicrophone: "built-in-mic",
+        labsWarningAccepted: true,
+      });
+      yield* patchClientSettingsFile(stateDir, { loadBalancingWeights: { "machine-a": 2 } });
+      assert.deepEqual(patches(yield* takeThrough(optedInId, "clientSettingsPatched")), [
+        { loadBalancingWeights: { "machine-a": 2 } },
+      ]);
+
+      yield* server.write(0, {
+        _tag: "Request",
+        id: RpcMessage.RequestId("client-settings-marker"),
+        tag: WS_METHODS.serverUpdateSettings,
+        payload: { patch: { defaultAutoPull: true } },
+        headers: Headers.empty,
+      });
+      assert.deepEqual(patches(yield* takeThrough(legacyId, "settingsUpdated")), []);
     }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
 );
 

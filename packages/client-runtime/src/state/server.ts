@@ -11,6 +11,7 @@ import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   type ServerConfig,
+  type ServerConfigClientSettingsPatchedPayload,
   type ServerFeatureFlags,
   type ServerLifecycleStreamReadyEvent,
   type ServerSelfUpdateProgressEvent,
@@ -1134,6 +1135,16 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly environmentId: EnvironmentId;
     readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeServerConfig>;
   }) => configProjectionFamily(target.environmentId);
+  const latestClientSettingsPatchValueAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): ServerConfigClientSettingsPatchedPayload | null => {
+      const result = get(configProjectionFamily(environmentId));
+      return AsyncResult.isSuccess(result) && result.value.source === "live"
+        ? (result.value.latestClientSettingsPatch ?? null)
+        : null;
+    }).pipe(
+      Atom.withLabel(`environment-data:server:latest-client-settings-patch:${environmentId}`),
+    ),
+  );
   const EMPTY_FETCHED_SNAPSHOTS: ReadonlyArray<FetchedWorkspaceSnapshot> = [];
   const fetchedWorkspaceSnapshotsResultAtom = Atom.family((environmentId: EnvironmentId) =>
     runtime.atom(
@@ -1581,6 +1592,7 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
+    latestClientSettingsPatchValueAtom,
     skillMentionsAtom,
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",

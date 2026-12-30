@@ -116,7 +116,7 @@ const clientSettingsShared = {
 const ClientSettingsReadTool = Tool.make("t3_client_settings_read", {
   ...clientSettingsShared,
   description:
-    "Read the desktop app's client settings saved on this machine, such as load balancing, model presets and appearance.",
+    "Read this machine's client settings, such as load balancing and appearance. Connected clients apply changes live.",
   parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
   success: ClientSettingsSchema,
 })
@@ -125,7 +125,7 @@ const ClientSettingsReadTool = Tool.make("t3_client_settings_read", {
 const ClientSettingsUpdateTool = Tool.make("t3_client_settings_update", {
   ...clientSettingsShared,
   description:
-    "Update the client settings `t3_client_settings_read` returns. Live full-access or default caller only. Each key in `patch` replaces that setting whole, except `loadBalancingWeights`, which merges per machine. Omitted keys stay.",
+    "Update client settings here and live on connected desktop, browser and mobile clients. Live full-access or default caller only. Each `patch` key replaces that setting whole, except `loadBalancingWeights`, merged per machine.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     patch: Schema.Record(Schema.String, Schema.Unknown),

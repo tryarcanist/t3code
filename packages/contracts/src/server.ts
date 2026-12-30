@@ -37,6 +37,7 @@ import {
 } from "./providerUsageLimits.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import {
+  ClientSettingsPatchSchema,
   ServerSettings,
   ServerSettingsFullWire,
   ServerSettingsWirePatch,
@@ -1651,6 +1652,21 @@ export const ServerConfigStreamCheckStampsUpdatedEvent = Schema.Struct({
 export type ServerConfigStreamCheckStampsUpdatedEvent =
   typeof ServerConfigStreamCheckStampsUpdatedEvent.Type;
 
+export const ServerConfigClientSettingsPatchedPayload = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  patch: ClientSettingsPatchSchema,
+});
+export type ServerConfigClientSettingsPatchedPayload =
+  typeof ServerConfigClientSettingsPatchedPayload.Type;
+
+export const ServerConfigStreamClientSettingsPatchedEvent = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("clientSettingsPatched"),
+  payload: ServerConfigClientSettingsPatchedPayload,
+});
+export type ServerConfigStreamClientSettingsPatchedEvent =
+  typeof ServerConfigStreamClientSettingsPatchedEvent.Type;
+
 export const ServerConfigStreamEvent = Schema.Union([
   ServerConfigStreamSnapshotEvent,
   ServerConfigStreamCompactSnapshotEvent,
@@ -1665,6 +1681,7 @@ export const ServerConfigStreamEvent = Schema.Union([
   ServerConfigStreamHostPressureUpdatedEvent,
   ServerConfigStreamDiscoveryUpdatedEvent,
   ServerConfigStreamCheckStampsUpdatedEvent,
+  ServerConfigStreamClientSettingsPatchedEvent,
 ]);
 export type ServerConfigStreamEvent = typeof ServerConfigStreamEvent.Type;
 

@@ -158,6 +158,7 @@ export const serverConfigOptions = {
   providerCatalogDigests: true,
   providerStatusDeltas: true,
   modelCapabilityProfiles: true,
+  clientSettingsPatches: true,
 } as const;
 
 const layerClientState = ClientState.layer();

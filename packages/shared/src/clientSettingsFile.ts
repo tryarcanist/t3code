@@ -1,4 +1,9 @@
-import { ClientSettingsSchema, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  ClientSettingsSchema,
+  DEFAULT_CLIENT_SETTINGS,
+  type ClientSettings,
+  type ClientSettingsPatch,
+} from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Record from "effect/Record";
@@ -8,6 +13,33 @@ import { fromLenientJson } from "./schemaJson.ts";
 
 /** The desktop app keeps its client settings in this file in its state directory. */
 export const CLIENT_SETTINGS_FILE_NAME = "client-settings.json";
+
+/** Settings that describe one device or install, so a change never relays to another. */
+export const DEVICE_ONLY_CLIENT_SETTING_KEYS: ReadonlySet<keyof ClientSettings> = new Set<
+  keyof ClientSettings
+>([
+  "voiceMicrophone",
+  "voiceMicrophones",
+  "onboardingCompletedAt",
+  "githubStarPromptDismissed",
+  "labsWarningAccepted",
+  "telemetryTier",
+  "telemetryTierUpdatedAt",
+]);
+
+/** Copies the patch without device-only keys and without keys whose value is undefined. */
+export function filterRelayableClientSettingsPatch(
+  patch: ClientSettingsPatch,
+): ClientSettingsPatch {
+  const relayable: { -readonly [K in keyof ClientSettingsPatch]: ClientSettingsPatch[K] } = {
+    ...patch,
+  };
+  for (const key of DEVICE_ONLY_CLIENT_SETTING_KEYS) delete relayable[key];
+  for (const [key, value] of Object.entries(relayable)) {
+    if (value === undefined) Reflect.deleteProperty(relayable, key);
+  }
+  return relayable;
+}
 
 const decodeClientSettingsDocument = Schema.decodeEffect(
   fromLenientJson(Schema.Record(Schema.String, Schema.Unknown)),
