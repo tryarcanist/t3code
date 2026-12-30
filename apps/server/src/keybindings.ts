@@ -1,7 +1,10 @@
 import {
+  KeybindingCommand,
   KeybindingRule,
   KeybindingsConfigError,
   KeybindingShortcut,
+  KeybindingValue,
+  KeybindingWhen,
   KeybindingWhenNode,
   MAX_KEYBINDINGS_COUNT,
   ResolvedKeybindingRule,
@@ -35,6 +38,7 @@ import * as Context from "effect/Context";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
+import { lock } from "proper-lockfile";
 import * as ServerConfig from "./config.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -226,6 +230,188 @@ function encodeWhenAst(node: KeybindingWhenNode): string {
   }
 }
 
+export class KeybindingValidationError extends Schema.TaggedError<KeybindingValidationError>()(
+  "KeybindingValidationError",
+  { detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+export interface KeybindingConflict {
+  readonly command: KeybindingCommand;
+  readonly key: string;
+  readonly when?: string;
+}
+
+export interface FormattedKeybindingRule {
+  readonly command: KeybindingCommand;
+  readonly key: string;
+  readonly when?: string;
+  readonly source: "default" | "custom";
+  readonly conflicts: readonly KeybindingConflict[];
+}
+
+const decodeKeybindingCommand = Schema.decodeUnknownEffect(KeybindingCommand);
+const decodeKeybindingValue = Schema.decodeUnknownEffect(KeybindingValue);
+const decodeKeybindingWhen = Schema.decodeUnknownEffect(KeybindingWhen);
+
+export const validateKeybindingCommand = (
+  command: string,
+): Effect.Effect<KeybindingCommand, KeybindingValidationError> =>
+  decodeKeybindingCommand(command).pipe(
+    Effect.mapError(
+      (cause) =>
+        new KeybindingValidationError({
+          detail: `Invalid keybinding command: ${JSON.stringify(command)}`,
+          cause,
+        }),
+    ),
+  );
+
+export const validateKeybindingRule = Effect.fn("keybindings.validateKeybindingRule")(
+  function* (input: {
+    readonly command: string;
+    readonly key: string;
+    readonly when?: string | undefined;
+  }): Effect.fn.Return<KeybindingRule, KeybindingValidationError> {
+    const command = yield* validateKeybindingCommand(input.command);
+    const key = yield* decodeKeybindingValue(input.key.trim()).pipe(
+      Effect.filterOrFail((value) => parseKeybindingShortcut(value) !== null),
+      Effect.mapError(
+        (cause) =>
+          new KeybindingValidationError({
+            detail: `Invalid keybinding shortcut: ${JSON.stringify(input.key)}`,
+            cause,
+          }),
+      ),
+    );
+    if (input.when === undefined) return { command, key };
+
+    const when = yield* decodeKeybindingWhen(input.when.trim()).pipe(
+      Effect.filterOrFail((value) => parseKeybindingWhenExpression(value) !== null),
+      Effect.mapError(
+        (cause) =>
+          new KeybindingValidationError({
+            detail: `Invalid keybinding when expression: ${JSON.stringify(input.when)}`,
+            cause,
+          }),
+      ),
+    );
+    return { command, key, when };
+  },
+);
+
+export function formatWhenAst(node: KeybindingWhenNode): string {
+  const wrap = (child: KeybindingWhenNode) =>
+    child.type === "and" || child.type === "or"
+      ? `(${formatWhenAst(child)})`
+      : formatWhenAst(child);
+  switch (node.type) {
+    case "identifier":
+      return node.name;
+    case "not":
+      return `!${wrap(node.node)}`;
+    case "and":
+      return `${wrap(node.left)} && ${wrap(node.right)}`;
+    case "or":
+      return `${wrap(node.left)} || ${wrap(node.right)}`;
+  }
+}
+
+function formatResolvedKeybindingRule(rule: ResolvedKeybindingRule): KeybindingRule {
+  return {
+    command: rule.command,
+    // Parsed shortcuts always encode; the bare key only covers hand-built ones.
+    key: encodeShortcut(rule.shortcut) ?? rule.shortcut.key,
+    ...(rule.whenAst ? { when: formatWhenAst(rule.whenAst) } : {}),
+  };
+}
+
+function shortcutsCollide(left: KeybindingShortcut, right: KeybindingShortcut): boolean {
+  if (left.key !== right.key || left.shiftKey !== right.shiftKey || left.altKey !== right.altKey) {
+    return false;
+  }
+  const collidesOnMac =
+    (left.metaKey || left.modKey) === (right.metaKey || right.modKey) &&
+    left.ctrlKey === right.ctrlKey;
+  const collidesElsewhere =
+    left.metaKey === right.metaKey &&
+    (left.ctrlKey || left.modKey) === (right.ctrlKey || right.modKey);
+  return collidesOnMac || collidesElsewhere;
+}
+
+function normalizeWhen(when: string | undefined): string {
+  if (when === undefined) return "";
+  const ast = parseKeybindingWhenExpression(when);
+  return ast ? encodeWhenAst(ast) : when;
+}
+
+function whenClausesOverlap(left: string, right: string): boolean {
+  if (left === "false" || right === "false") return false;
+  const isAlways = (when: string) => when === "" || when === "true";
+  return isAlways(left) || isAlways(right) || left === right;
+}
+
+/**
+ * Rules whose shortcut collides with `target` on macOS or elsewhere. Only identical or
+ * unconditional `when` clauses count as overlapping; partial overlap is not detected.
+ */
+export function findKeybindingConflicts(
+  keybindings: ResolvedKeybindingsConfig,
+  target: KeybindingRule,
+  options?: { readonly exclude?: KeybindingRule },
+): readonly KeybindingConflict[] {
+  const shortcut = parseKeybindingShortcut(target.key);
+  if (!shortcut) return [];
+  const targetWhen = normalizeWhen(target.when);
+  const exclude = options?.exclude;
+
+  const conflicts = new Map<string, KeybindingConflict>();
+  for (const candidate of keybindings) {
+    if (!shortcutsCollide(candidate.shortcut, shortcut)) continue;
+    const candidateWhen = candidate.whenAst ? encodeWhenAst(candidate.whenAst) : "";
+    if (!whenClausesOverlap(candidateWhen, targetWhen)) continue;
+    const rule = formatResolvedKeybindingRule(candidate);
+    if (isSameKeybindingRule(rule, target)) continue;
+    if (exclude && isSameKeybindingRule(rule, exclude)) continue;
+    conflicts.set(keybindingRuleIdentity(rule), {
+      command: rule.command,
+      key: rule.key,
+      ...(rule.when !== undefined ? { when: rule.when } : {}),
+    });
+  }
+  return [...conflicts.values()];
+}
+
+const DEFAULT_KEYBINDING_IDENTITIES: ReadonlySet<string> = new Set(
+  DEFAULT_KEYBINDINGS.map(keybindingRuleIdentity),
+);
+
+export function formatKeybindingsList(
+  keybindings: ResolvedKeybindingsConfig,
+  options?: { readonly command?: KeybindingCommand; readonly customOnly?: boolean },
+): readonly FormattedKeybindingRule[] {
+  return keybindings.flatMap((resolved): FormattedKeybindingRule[] => {
+    if (options?.command !== undefined && resolved.command !== options.command) return [];
+    const rule = formatResolvedKeybindingRule(resolved);
+    const source = DEFAULT_KEYBINDING_IDENTITIES.has(keybindingRuleIdentity(rule))
+      ? "default"
+      : "custom";
+    if (options?.customOnly && source !== "custom") return [];
+    return [
+      {
+        command: rule.command,
+        key: rule.key,
+        ...(rule.when !== undefined ? { when: rule.when } : {}),
+        source,
+        conflicts: findKeybindingConflicts(keybindings, rule),
+      },
+    ];
+  });
+}
+
 const RawKeybindingsEntries = fromLenientJson(Schema.Array(Schema.Unknown));
 const RawKeybindingsEntriesPrettyJson = fromJsonStringPretty(Schema.Array(Schema.Unknown));
 const decodeKeybindingRuleExit = Schema.decodeUnknownExit(KeybindingRule);
@@ -305,6 +491,22 @@ export class Keybindings extends Context.Service<
 
     readonly removeKeybindingRule: (
       input: ServerRemoveKeybindingInput,
+    ) => Effect.Effect<KeybindingsConfigState, KeybindingsConfigError>;
+
+    /**
+     * Deactivates one active rule: defaults are saved as unassigned so they stay off, custom
+     * rules are deleted. Fails when no active rule matches.
+     */
+    readonly unbindKeybindingRule: (
+      input: ServerRemoveKeybindingInput,
+    ) => Effect.Effect<KeybindingsConfigState, KeybindingsConfigError | KeybindingValidationError>;
+
+    /**
+     * Restores the defaults for one command, or for every command when omitted.
+     * Only a full reset replaces a malformed config file.
+     */
+    readonly resetKeybindings: (
+      command?: KeybindingCommand,
     ) => Effect.Effect<KeybindingsConfigState, KeybindingsConfigError>;
   }
 >()("t3/keybindings") {}
@@ -529,7 +731,41 @@ const make = Effect.gen(function* () {
 
   const revalidateAndEmit = upsertSemaphore.withPermits(1)(reloadAndEmitIfChanged);
 
-  const syncDefaultKeybindingsOnStartup = upsertSemaphore.withPermits(1)(
+  // The semaphore only covers this process; the CLI edits the same file from its own.
+  const withConfigWriteLock = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+    const lockError = (cause: unknown) =>
+      new KeybindingsConfigError({
+        configPath: keybindingsConfigPath,
+        detail: "failed to lock keybindings config",
+        cause,
+      });
+    const configDir = path.dirname(keybindingsConfigPath);
+    return fs.makeDirectory(configDir, { recursive: true }).pipe(
+      Effect.mapError(lockError),
+      Effect.andThen(
+        Effect.acquireUseRelease(
+          Effect.tryPromise({
+            try: () =>
+              lock(configDir, {
+                lockfilePath: `${keybindingsConfigPath}.lock`,
+                retries: { retries: 20, minTimeout: 25, maxTimeout: 200 },
+                stale: 30_000,
+                // The default handler throws from a timer, which would crash the server.
+                onCompromised: () => {},
+              }),
+            catch: lockError,
+          }),
+          () => effect,
+          // Releasing a lost lock rejects; the edit itself already finished.
+          (release) => Effect.promise(() => release().catch(() => undefined)),
+        ),
+      ),
+    );
+  };
+  const withWritePermit = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    upsertSemaphore.withPermits(1)(withConfigWriteLock(effect));
+
+  const syncDefaultKeybindingsOnStartup = withWritePermit(
     Effect.gen(function* () {
       const appliedMigrationIds = yield* readAppliedMigrationIds;
       const pendingLateDefaults = LATE_DEFAULT_KEYBINDINGS.filter(
@@ -809,6 +1045,107 @@ const make = Effect.gen(function* () {
     yield* Deferred.succeed(startedDeferred, undefined).pipe(Effect.orDie);
   });
 
+  // The `Locked` helpers must run inside `withWritePermit`.
+  const upsertKeybindingRuleLocked = Effect.fn("keybindings.upsertKeybindingRuleLocked")(function* (
+    input: ServerUpsertKeybindingInput,
+  ) {
+    const customConfig = yield* loadWritableCustomKeybindingsConfig();
+    const rule = keybindingRuleFromInput(input);
+    const replaceTarget = replaceTargetFromUpsertInput(input);
+    // A saved rule overrides every inherited default for its command.
+    let siblingDefaults: ReadonlyArray<KeybindingRule> = [];
+    if (
+      !customConfig.some(({ rule: entry }) => entry?.command === rule.command) &&
+      decodeResolvedKeybindingFromConfigExit(rule)._tag === "Success"
+    ) {
+      const customRules = customConfig.flatMap(({ rule: entry }) => (entry ? [entry] : []));
+      const visibleBindings = mergeWithDefaultKeybindings(
+        compileResolvedKeybindingsConfig(customRules),
+      ).filter((entry) => entry.command === rule.command);
+      siblingDefaults = DEFAULT_KEYBINDINGS.filter((entry) => {
+        if (
+          entry.command !== rule.command ||
+          (replaceTarget && isSameKeybindingRule(entry, replaceTarget)) ||
+          isSameKeybindingRule(entry, rule)
+        ) {
+          return false;
+        }
+        const resolved = compileResolvedKeybindingRule(entry);
+        return (
+          resolved &&
+          visibleBindings.some((binding) => isSameResolvedKeybindingRule(binding, resolved))
+        );
+      });
+    }
+    const retainedConfig = customConfig.filter(({ rule: entry }) => {
+      if (!entry) return true;
+      return (
+        (!replaceTarget || !isSameKeybindingRule(entry, replaceTarget)) &&
+        !isSameKeybindingRule(entry, rule)
+      );
+    });
+    const availableSlots = MAX_KEYBINDINGS_COUNT - 1;
+    if (
+      siblingDefaults.length > 0 &&
+      retainedConfig.length + siblingDefaults.length > availableSlots
+    ) {
+      return yield* new KeybindingsConfigError({
+        configPath: keybindingsConfigPath,
+        detail: "Not enough room to save this shortcut and its inherited shortcuts.",
+      });
+    }
+    const nextConfig = [
+      ...siblingDefaults,
+      ...retainedConfig.slice(-availableSlots).map(({ value }) => value),
+      rule,
+    ];
+    if (retainedConfig.length > availableSlots) {
+      yield* Effect.logWarning("truncating keybindings config to max entries", {
+        path: keybindingsConfigPath,
+        maxEntries: MAX_KEYBINDINGS_COUNT,
+      });
+    }
+    yield* writeConfigAtomically(nextConfig);
+    return yield* reloadAndEmit;
+  });
+
+  const removeKeybindingRuleLocked = Effect.fn("keybindings.removeKeybindingRuleLocked")(function* (
+    input: ServerRemoveKeybindingInput,
+  ) {
+    const customConfig = yield* loadWritableCustomKeybindingsConfig();
+    const target = keybindingRuleFromInput(input);
+    const nextConfig = customConfig.filter(
+      ({ rule }) => !rule || !isSameKeybindingRule(rule, target),
+    );
+    yield* writeConfigAtomically(nextConfig.map(({ value }) => value));
+    return yield* reloadAndEmit;
+  });
+
+  const unbindKeybindingRuleLocked = Effect.fn("keybindings.unbindKeybindingRuleLocked")(function* (
+    input: ServerRemoveKeybindingInput,
+  ) {
+    const customConfig = yield* loadWritableCustomKeybindingsConfig();
+    const target = keybindingRuleFromInput(input);
+    const targetIdentity = keybindingRuleIdentity(target);
+    const isActive = mergeWithDefaultKeybindings(
+      compileResolvedKeybindingsConfig(customConfig.flatMap(({ rule }) => (rule ? [rule] : []))),
+    ).some((resolved) => {
+      const rule = formatResolvedKeybindingRule(resolved);
+      return (
+        normalizeWhen(rule.when) !== "false" && keybindingRuleIdentity(rule) === targetIdentity
+      );
+    });
+    if (!isActive) {
+      return yield* new KeybindingValidationError({
+        detail: `No active keybinding matches ${target.command} (${target.key}${target.when ? `, when: ${target.when}` : ""}).`,
+      });
+    }
+    // Deleting a default would let it return through inheritance or the startup sync.
+    return yield* DEFAULT_KEYBINDING_IDENTITIES.has(targetIdentity)
+      ? upsertKeybindingRuleLocked({ ...target, when: "false", replace: target })
+      : removeKeybindingRuleLocked(target);
+  });
+
   return {
     start,
     ready: Deferred.await(startedDeferred),
@@ -822,77 +1159,18 @@ const make = Effect.gen(function* () {
     get subscribeChanges() {
       return PubSub.subscribe(changesPubSub).pipe(Effect.map(Stream.fromSubscription));
     },
-    upsertKeybindingRule: (input) =>
-      upsertSemaphore.withPermits(1)(
+    upsertKeybindingRule: (input) => withWritePermit(upsertKeybindingRuleLocked(input)),
+    removeKeybindingRule: (input) => withWritePermit(removeKeybindingRuleLocked(input)),
+    unbindKeybindingRule: (input) => withWritePermit(unbindKeybindingRuleLocked(input)),
+    resetKeybindings: (command) =>
+      withWritePermit(
         Effect.gen(function* () {
+          if (command === undefined) {
+            yield* writeConfigAtomically(DEFAULT_KEYBINDINGS);
+            return yield* reloadAndEmit;
+          }
           const customConfig = yield* loadWritableCustomKeybindingsConfig();
-          const rule = keybindingRuleFromInput(input);
-          const replaceTarget = replaceTargetFromUpsertInput(input);
-          // A saved rule overrides every inherited default for its command.
-          let siblingDefaults: ReadonlyArray<KeybindingRule> = [];
-          if (
-            !customConfig.some(({ rule: entry }) => entry?.command === rule.command) &&
-            decodeResolvedKeybindingFromConfigExit(rule)._tag === "Success"
-          ) {
-            const customRules = customConfig.flatMap(({ rule: entry }) => (entry ? [entry] : []));
-            const visibleBindings = mergeWithDefaultKeybindings(
-              compileResolvedKeybindingsConfig(customRules),
-            ).filter((entry) => entry.command === rule.command);
-            siblingDefaults = DEFAULT_KEYBINDINGS.filter((entry) => {
-              if (
-                entry.command !== rule.command ||
-                (replaceTarget && isSameKeybindingRule(entry, replaceTarget)) ||
-                isSameKeybindingRule(entry, rule)
-              ) {
-                return false;
-              }
-              const resolved = compileResolvedKeybindingRule(entry);
-              return (
-                resolved &&
-                visibleBindings.some((binding) => isSameResolvedKeybindingRule(binding, resolved))
-              );
-            });
-          }
-          const retainedConfig = customConfig.filter(({ rule: entry }) => {
-            if (!entry) return true;
-            return (
-              (!replaceTarget || !isSameKeybindingRule(entry, replaceTarget)) &&
-              !isSameKeybindingRule(entry, rule)
-            );
-          });
-          const availableSlots = MAX_KEYBINDINGS_COUNT - 1;
-          if (
-            siblingDefaults.length > 0 &&
-            retainedConfig.length + siblingDefaults.length > availableSlots
-          ) {
-            return yield* new KeybindingsConfigError({
-              configPath: keybindingsConfigPath,
-              detail: "Not enough room to save this shortcut and its inherited shortcuts.",
-            });
-          }
-          const nextConfig = [
-            ...siblingDefaults,
-            ...retainedConfig.slice(-availableSlots).map(({ value }) => value),
-            rule,
-          ];
-          if (retainedConfig.length > availableSlots) {
-            yield* Effect.logWarning("truncating keybindings config to max entries", {
-              path: keybindingsConfigPath,
-              maxEntries: MAX_KEYBINDINGS_COUNT,
-            });
-          }
-          yield* writeConfigAtomically(nextConfig);
-          return yield* reloadAndEmit;
-        }),
-      ),
-    removeKeybindingRule: (input) =>
-      upsertSemaphore.withPermits(1)(
-        Effect.gen(function* () {
-          const customConfig = yield* loadWritableCustomKeybindingsConfig();
-          const target = keybindingRuleFromInput(input);
-          const nextConfig = customConfig.filter(
-            ({ rule }) => !rule || !isSameKeybindingRule(rule, target),
-          );
+          const nextConfig = customConfig.filter(({ rule }) => rule?.command !== command);
           yield* writeConfigAtomically(nextConfig.map(({ value }) => value));
           return yield* reloadAndEmit;
         }),
