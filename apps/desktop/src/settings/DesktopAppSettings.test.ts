@@ -2,10 +2,15 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -95,7 +100,133 @@ function writeSettingsPatch(patch: typeof DesktopSettingsPatch.Type) {
   });
 }
 
+// Uses a controlled watch stream so tests advance the debounce via TestClock without sleeping.
+const makeWatched = Effect.fn(function* (options?: { readonly symlinked: boolean }) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const events = yield* Queue.unbounded<FileSystem.WatchEvent>();
+  let targetPath = environment.desktopSettingsPath;
+  if (options?.symlinked) {
+    const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-linked-settings-" });
+    targetPath = path.join(directory, "linked.json");
+    yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+    yield* fileSystem.symlink(targetPath, environment.desktopSettingsPath);
+  }
+  yield* writeSettingsPatch({ tailscaleServePort: 8443 });
+  const settings = yield* DesktopAppSettings.make.pipe(
+    Effect.provideService(
+      FileSystem.FileSystem,
+      FileSystem.FileSystem.of({
+        ...fileSystem,
+        // Like the real watch, only the directory that holds the changed file reports it.
+        watch: (directory) =>
+          directory === path.dirname(targetPath) ? Stream.fromQueue(events) : Stream.never,
+      }),
+    ),
+  );
+  yield* settings.load;
+  const nextExternalChange = yield* settings.externalChanges.pipe(
+    Stream.take(1),
+    Stream.runCollect,
+    Effect.forkScoped({ startImmediately: true }),
+  );
+  const triggerWatch = Effect.gen(function* () {
+    yield* Queue.offer(events, { _tag: "Update", path: targetPath });
+    yield* TestClock.adjust("150 millis");
+  });
+  return { settings, nextExternalChange, triggerWatch };
+});
+
 describe("DesktopSettings", () => {
+  it.effect.each([
+    { label: "", symlinked: false },
+    { label: " to a symlinked file", symlinked: true },
+  ])("applies and announces an outside update channel edit$label", ({ symlinked }) =>
+    withSettings(
+      Effect.gen(function* () {
+        const { settings, nextExternalChange, triggerWatch } = yield* makeWatched({
+          symlinked,
+        });
+        yield* writeSettingsPatch({
+          updateChannel: "nightly",
+          updateChannelConfiguredByUser: true,
+        });
+        yield* triggerWatch;
+
+        const [change] = yield* Fiber.join(nextExternalChange);
+        assert.equal(change?.updateChannel, "nightly");
+        assert.isTrue(change?.updateChannelConfiguredByUser);
+        // The edit also dropped the port, which waits for a restart.
+        assert.equal(change?.tailscaleServePort, 8443);
+        assert.deepEqual(yield* settings.get, change);
+        assert.deepEqual(yield* settings.getPreferences, change);
+      }),
+    ),
+  );
+
+  it.effect("holds outside edits that need a restart, and keeps them when saving", () =>
+    withSettings(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { settings, nextExternalChange, triggerWatch } = yield* makeWatched();
+        const before = yield* settings.get;
+        const bounds = { x: 10, y: 20, width: 900, height: 600 };
+        yield* fileSystem.writeFileString(
+          environment.desktopSettingsPath,
+          `{"localEnvironmentEnabled":false,"serverExposureMode":"network-accessible"}\n`,
+        );
+        yield* triggerWatch;
+        // A save reads the file itself, so the edit has been seen once this returns.
+        yield* settings.setMainWindowBounds(bounds, false);
+
+        const expected = { ...before, mainWindowBounds: bounds };
+        assert.deepEqual(yield* settings.get, expected);
+        assert.deepEqual(yield* settings.getPreferences, expected);
+        const saved = yield* fileSystem.readFileString(environment.desktopSettingsPath);
+        assert.include(saved, `"localEnvironmentEnabled":false`);
+        assert.include(saved, `"serverExposureMode":"network-accessible"`);
+        assert.include(saved, `"mainWindowBounds"`);
+
+        // The first announcement is this later edit, so the earlier one made none.
+        yield* writeSettingsPatch({
+          updateChannel: "nightly",
+          updateChannelConfiguredByUser: true,
+        });
+        yield* triggerWatch;
+        const [change] = yield* Fiber.join(nextExternalChange);
+        assert.equal(change?.updateChannel, "nightly");
+
+        // Choosing the running value again must still replace the edit in the file.
+        yield* writeSettingsPatch({ serverExposureMode: "network-accessible" });
+        yield* settings.setServerExposureMode("local-only");
+        assert.equal((yield* settings.load).serverExposureMode, "local-only");
+      }),
+    ),
+  );
+
+  it.effect("does not announce its own saves as outside edits", () =>
+    withSettings(
+      Effect.gen(function* () {
+        const { settings, nextExternalChange, triggerWatch } = yield* makeWatched();
+        yield* settings.setUpdateChannel("nightly");
+        yield* settings.setMainWindowBounds({ x: 10, y: 20, width: 900, height: 600 }, false);
+        yield* triggerWatch;
+        assert.isUndefined(nextExternalChange.pollUnsafe());
+
+        // The first announcement is this outside edit, so the saves made none.
+        yield* writeSettingsPatch({
+          updateChannel: "latest",
+          updateChannelConfiguredByUser: true,
+        });
+        yield* triggerWatch;
+        const [change] = yield* Fiber.join(nextExternalChange);
+        assert.equal(change?.updateChannel, "latest");
+      }),
+    ),
+  );
+
   it.effect(
     "persists disabling and re-enabling local execution without clearing backend settings",
     () =>

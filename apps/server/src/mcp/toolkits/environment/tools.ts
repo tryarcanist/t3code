@@ -13,6 +13,7 @@ import {
   ServerSettings,
   ServerSettingsPatch,
 } from "@t3tools/contracts/settings";
+import { DesktopSettingsSchema } from "@t3tools/shared/desktopSettingsFile";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -131,6 +132,29 @@ const ClientSettingsUpdateTool = Tool.make("t3_client_settings_update", {
   }),
   success: ClientSettingsSchema,
 }).annotate(Tool.Destructive, true);
+const DesktopSettingsReadTool = Tool.make("t3_desktop_settings_read", {
+  ...clientSettingsShared,
+  description:
+    "Read the desktop app's own settings saved on this machine (`desktop-settings.json`), such as update channel, custom frontend, server exposure and WSL.",
+  parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
+  success: DesktopSettingsSchema,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+const DesktopSettingsUpdateTool = Tool.make("t3_desktop_settings_update", {
+  ...clientSettingsShared,
+  description:
+    "Update the desktop app settings `t3_desktop_settings_read` returns. Live full-access or default caller only. `customFrontend`, window-position keys, and `updateChannelConfiguredByUser` are read-only. Returns which changed keys applied live and which require a desktop app restart; never restarts the app automatically.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    patch: Schema.Record(Schema.String, Schema.Unknown),
+  }),
+  success: Schema.Struct({
+    settings: DesktopSettingsSchema,
+    appliedLive: Schema.Array(Schema.String),
+    restartRequired: Schema.Array(Schema.String),
+  }),
+}).annotate(Tool.Destructive, true);
 // A secret is never a plain value: settings.json holds plain values as written.
 const McpValueRead = Schema.Union([Schema.String, Schema.Struct({ stored: Schema.Boolean })]);
 const McpValueWrite = Schema.Union([
@@ -191,6 +215,8 @@ export const EnvironmentToolkit = Toolkit.make(
   EnvironmentPreferencesTool,
   ClientSettingsReadTool,
   ClientSettingsUpdateTool,
+  DesktopSettingsReadTool,
+  DesktopSettingsUpdateTool,
   McpServersReadTool,
   McpServerUpdateTool,
 );

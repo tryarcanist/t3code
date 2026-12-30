@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as PlatformError from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopAlwaysOn from "../backend/DesktopAlwaysOn.ts";
@@ -268,6 +269,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
           applyWslWindowsFallback: Effect.die("unexpected WSL Windows fallback"),
           applyWslWindowsFallbackInMemory: Effect.die("unexpected WSL Windows fallback"),
           useWindowsForLaunch: Effect.die("unexpected WSL Windows fallback"),
+          externalChanges: Stream.empty,
         } satisfies DesktopAppSettings.DesktopAppSettings["Service"])
       : DesktopAppSettings.layer;
 
