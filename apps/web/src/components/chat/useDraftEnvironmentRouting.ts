@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useMessages, msg, useGT } from "gt-react";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -10,6 +11,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { type ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { worstHostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
 import { resolveReportedProviderEnabled } from "@t3tools/contracts/settings";
 import {
   scopedThreadKey,
@@ -34,6 +36,7 @@ import { type EnvironmentPresentation, useEnvironmentProviders } from "../../sta
 import { currentClientMetadata } from "../../connection/platform";
 import { readProject, readProjects, subscribeProjects, useProjects } from "../../state/entities";
 import { useLinkedEnvironments } from "../../state/peerLinks";
+import { environmentHostPressureAtom } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { DraftSessionState } from "../../composerDraftStore";
@@ -57,6 +60,7 @@ interface DraftEnvironmentRoutingInput {
   readonly providersByEnvironment: ReturnType<typeof useEnvironmentProviders>;
   readonly loadBalancingSettings: {
     readonly loadBalancingWeights: Readonly<Record<string, number>>;
+    readonly loadBalancingHostOrder?: ReadonlyArray<EnvironmentId>;
   };
   readonly referencedThreadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly activeProviderInstanceId: ProviderInstanceId | null;
@@ -138,12 +142,18 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
   const readRefs = useAtomCommand(vcsEnvironment.readRefs, { reportFailure: false });
   const { openScratchProject } = useScratchProject();
   const balancedId = draftThread?.loadBalancedEnvironmentId;
+  // Presentation configs omit hostPressure, so environmentById cannot answer this.
+  const balancedUnderPressure = useAtomValue(environmentHostPressureAtom, (pressures) => {
+    const balancedPressure = balancedId ? pressures.get(balancedId) : undefined;
+    return balancedPressure !== undefined && worstHostPressureLevel(balancedPressure) !== "none";
+  });
   const needsLoadBalancing =
     automaticEnvironment &&
     (!balancedId ||
       (!composerHasAttachments &&
         !draftThread?.promotedTo &&
-        environmentById.get(balancedId)?.connection.phase !== "connected"));
+        (environmentById.get(balancedId)?.connection.phase !== "connected" ||
+          balancedUnderPressure)));
   const eligibleEnvironmentIds = automaticEnvironment
     ? logicalProjectEnvironments
         .filter((candidate) => {
@@ -189,6 +199,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
   const loadBalancing = useLoadBalancedEnvironment(
     needsLoadBalancing ? loadBalancingCandidates : [],
     loadBalancingSettings.loadBalancingWeights,
+    loadBalancingSettings.loadBalancingHostOrder ?? [],
   );
   const mountedRoutingScope = useRef<object | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- invalidates send preparation when the draft or project scope closes
@@ -280,6 +291,8 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
             !current.input.composerHasAttachments &&
             current.input.loadBalancingSettings.loadBalancingWeights ===
               loadBalancingSettings.loadBalancingWeights &&
+            current.input.loadBalancingSettings.loadBalancingHostOrder ===
+              loadBalancingSettings.loadBalancingHostOrder &&
             current.loadBalancingCandidates.join("\n") === loadBalancingCandidates.join("\n") &&
             useComposerDraftStore.getState().getComposerDraft(draftId) === composerDraft))
         ? current

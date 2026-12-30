@@ -542,6 +542,12 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("sort projects sidebar manual created recent")],
   },
   {
+    id: "model-presets",
+    title: msg("Model presets"),
+    to: "/settings/threads",
+    searchTerms: [msg("new thread shortcut keybinding preset model provider effort thinking")],
+  },
+  {
     id: "snooze-options",
     title: msg("Snooze options"),
     to: "/settings/threads",

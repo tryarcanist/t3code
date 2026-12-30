@@ -16,6 +16,7 @@ import * as Struct from "effect/Struct";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import {
   EnvironmentId,
+  ForwardCompatibleArray,
   ForwardCompatibleNullable,
   CliArgsString,
   ForwardCompatibleOptional,
@@ -37,7 +38,7 @@ import {
   ThreadEnvMode,
   WorktreeSubmodules,
 } from "./environment.ts";
-import { KeybindingShortcut } from "./keybindings.ts";
+import { KeybindingShortcut, MAX_MODEL_PRESET_ID_LENGTH } from "./keybindings.ts";
 import {
   CustomModelSetting,
   DEFAULT_TEXT_GENERATION_MODEL,
@@ -462,6 +463,21 @@ const SavedTelemetryTier = Schema.Unknown.pipe(
   Schema.withDecodingDefault(Effect.succeed(DEFAULT_TELEMETRY_TIER)),
 );
 
+export const MAX_MODEL_PRESETS = 32;
+
+export const ModelPresetId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(MAX_MODEL_PRESET_ID_LENGTH),
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/),
+);
+export type ModelPresetId = typeof ModelPresetId.Type;
+
+export const ModelPreset = Schema.Struct({
+  id: ModelPresetId,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  modelSelection: ModelSelection,
+});
+export type ModelPreset = typeof ModelPreset.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -482,8 +498,14 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   usageLimitsShowUsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   effortDisplay: EffortDisplay.pipe(Schema.withDecodingDefault(Effect.succeed("label" as const))),
-  loadBalancingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  loadBalancingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   loadBalancingWeights: LoadBalancingWeights.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  loadBalancingHostOrder: ForwardCompatibleArray(EnvironmentId).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  modelPresets: ForwardCompatibleArray(ModelPreset)
+    .check(Schema.isMaxLength(MAX_MODEL_PRESETS))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   appearanceContrast: AppearanceContrast.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_APPEARANCE_CONTRAST)),
   ),

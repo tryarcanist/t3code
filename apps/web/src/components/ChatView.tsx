@@ -101,7 +101,7 @@ import {
   missingWorkspacePath,
   WORKSPACE_MISSING_ERROR_CODE,
 } from "@t3tools/contracts/orchestrationV2";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { isProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -1615,6 +1615,7 @@ export default function ChatView(props: ChatViewProps) {
   const loadBalancingSettings = useClientSettings((settings) => ({
     loadBalancingEnabled: settings.loadBalancingEnabled,
     loadBalancingWeights: settings.loadBalancingWeights,
+    loadBalancingHostOrder: settings.loadBalancingHostOrder,
   }));
   const canAutoBalanceDraft = Boolean(
     draftId &&
@@ -2215,6 +2216,29 @@ export default function ChatView(props: ChatViewProps) {
     terminalShortcutLabelOptions,
   );
 
+  const explicitDraftInstanceId =
+    draftId !== null &&
+    composerModelSelectionExplicit &&
+    composerModelSelectionApplies &&
+    composerSelectedModelSelection !== null
+      ? composerSelectedModelSelection.instanceId
+      : null;
+  const explicitDraftProvider =
+    explicitDraftInstanceId !== null
+      ? logicalProjectEnvironments
+          .filter(
+            (candidate) =>
+              environmentById.get(candidate.environmentId)?.connection.phase === "connected",
+          )
+          .flatMap((candidate) => providersByEnvironment.get(candidate.environmentId) ?? [])
+          .find((provider) => provider.instanceId === explicitDraftInstanceId)
+      : undefined;
+  const routingProviderInstanceId = explicitDraftInstanceId ?? activeProviderInstanceId;
+  const routingSelectedProvider =
+    explicitDraftProvider !== undefined && isProviderDriverKind(explicitDraftProvider.driver)
+      ? explicitDraftProvider.driver
+      : selectedProvider;
+
   const {
     needsLoadBalancing,
     loadBalancing,
@@ -2234,8 +2258,8 @@ export default function ChatView(props: ChatViewProps) {
     providersByEnvironment,
     loadBalancingSettings,
     referencedThreadContexts,
-    activeProviderInstanceId,
-    selectedProvider,
+    activeProviderInstanceId: routingProviderInstanceId,
+    selectedProvider: routingSelectedProvider,
     composerHasAttachments,
     activeProjectKey,
     activeProjectIsScratch,

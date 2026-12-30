@@ -1,5 +1,7 @@
+import { orderEnvironmentsByHostOrder } from "@t3tools/client-runtime/model-presets";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { msg, T, useGT, useMessages } from "gt-react";
+import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 
 import {
   useClientSettings,
@@ -8,6 +10,7 @@ import {
 } from "~/hooks/useSettings";
 import type { MessageResolver } from "~/i18n/messages";
 import type { EnvironmentPresentation } from "~/state/environments";
+import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
@@ -58,6 +61,7 @@ export function LoadBalancingSettings({
   const settings = useClientSettings((current) => ({
     loadBalancingEnabled: current.loadBalancingEnabled,
     loadBalancingWeights: current.loadBalancingWeights,
+    loadBalancingHostOrder: current.loadBalancingHostOrder,
   }));
   const settingsHydrated = useClientSettingsHydrated();
   const gt = useGT();
@@ -66,6 +70,19 @@ export function LoadBalancingSettings({
 
   if (environments.length < 2) return null;
 
+  const orderedEnvironments = orderEnvironmentsByHostOrder(
+    environments,
+    settings.loadBalancingHostOrder,
+  );
+  const controlsDisabled = !settingsHydrated || !settings.loadBalancingEnabled;
+  const moveEnvironment = (from: number, to: number) => {
+    const nextOrder = orderedEnvironments.map((environment) => environment.environmentId);
+    const [moved] = nextOrder.splice(from, 1);
+    if (moved === undefined) return;
+    nextOrder.splice(to, 0, moved);
+    updateClientSettings({ loadBalancingHostOrder: nextOrder });
+  };
+
   const { id, title } = searchableSetting("load-balancing");
   return (
     <FoldedSettingsSection
@@ -73,7 +90,7 @@ export function LoadBalancingSettings({
       title={title}
       summary={
         settings.loadBalancingEnabled
-          ? summarizeLoadPreferences(environments, settings.loadBalancingWeights, m)
+          ? summarizeLoadPreferences(orderedEnvironments, settings.loadBalancingWeights, m)
           : gt({ context: "load balancing is turned off" })`Off`
       }
       control={
@@ -87,23 +104,42 @@ export function LoadBalancingSettings({
     >
       <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
         <T>
-          New threads in shared projects start on the machine with the most free CPU and memory,
-          weighted by each machine's preference.
+          New threads in shared projects start on the first available machine in your preference
+          order. Machines under resource pressure are skipped. Until you set an order, the machine
+          with the most free CPU and memory is used, weighted by each machine's preference.
         </T>
       </p>
-      {environments.map((environment) => (
+      {orderedEnvironments.map((environment, index) => (
         <EnvironmentRow
           key={environment.environmentId}
           kind={resolveEnvironmentMachineKind(environment.serverConfig)}
           label={environment.label}
           subtitle={<EnvironmentTransportLabel environment={environment} />}
         >
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={gt`Move ${{ environment: environment.label }} up`}
+            disabled={controlsDisabled || index === 0}
+            onClick={() => moveEnvironment(index, index - 1)}
+          >
+            <ArrowUpIcon />
+          </Button>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={gt`Move ${{ environment: environment.label }} down`}
+            disabled={controlsDisabled || index === orderedEnvironments.length - 1}
+            onClick={() => moveEnvironment(index, index + 1)}
+          >
+            <ArrowDownIcon />
+          </Button>
           <Select
             items={items}
             value={loadPreferenceForWeight(
               settings.loadBalancingWeights[environment.environmentId],
             )}
-            disabled={!settingsHydrated || !settings.loadBalancingEnabled}
+            disabled={controlsDisabled}
             onValueChange={(value) => {
               if (value === null) return;
               updateClientSettings({

@@ -1,4 +1,8 @@
-import type { HostResourcesSnapshot } from "@t3tools/contracts/resourceTelemetry";
+import {
+  type HostPressure,
+  type HostResourcesSnapshot,
+  worstHostPressureLevel,
+} from "@t3tools/contracts/resourceTelemetry";
 
 /** Callers supply only connected machines hosting the project and selected provider. */
 export function chooseLoadBalancedEnvironment(
@@ -10,14 +14,26 @@ export function chooseLoadBalancedEnvironment(
     weight: number;
     /** The environment descriptor's `alwaysOn`. */
     alwaysOn?: boolean | undefined;
+    /** Undefined when the server does not report pressure; the machine stays eligible. */
+    hostPressure?: HostPressure | undefined;
   }>,
   now: number,
+  /** The first eligible machine listed here wins over `alwaysOn` and free capacity. */
+  preferredOrder?: ReadonlyArray<string> | undefined,
 ): string | null {
+  const eligible = new Set<string>();
   let selected: string | null = null;
   let bestScore = 0;
   // A machine that is often offline can leave in the middle of the work it is given.
   let selectedStays = false;
-  for (const { environmentId, resources, receivedAt, weight, alwaysOn } of candidates) {
+  for (const {
+    environmentId,
+    resources,
+    receivedAt,
+    weight,
+    alwaysOn,
+    hostPressure,
+  } of candidates) {
     const sampledAt = receivedAt ?? resources?.sampledAt ?? 0;
     if (
       !resources ||
@@ -28,12 +44,14 @@ export function chooseLoadBalancedEnvironment(
       resources.cpuUtilization === null ||
       resources.cpuUtilization >= 0.95 ||
       resources.totalMemoryBytes <= 0 ||
-      resources.cpuCount <= 0
+      resources.cpuCount <= 0 ||
+      (hostPressure !== undefined && worstHostPressureLevel(hostPressure) !== "none")
     ) {
       continue;
     }
     const memoryAvailable = resources.availableMemoryBytes / resources.totalMemoryBytes;
     if (memoryAvailable <= 0.05) continue;
+    eligible.add(environmentId);
     const score = weight * resources.cpuCount * (1 - resources.cpuUtilization) * memoryAvailable;
     const stays = alwaysOn !== false;
     if (stays === selectedStays ? score > bestScore : stays) {
@@ -42,5 +60,5 @@ export function chooseLoadBalancedEnvironment(
       selectedStays = stays;
     }
   }
-  return selected;
+  return preferredOrder?.find((environmentId) => eligible.has(environmentId)) ?? selected;
 }

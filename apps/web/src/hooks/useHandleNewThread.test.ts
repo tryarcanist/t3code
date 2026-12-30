@@ -314,6 +314,25 @@ describe.each([
     );
   });
 
+  it("applies a requested model as an explicit pick and leaves host routing automatic", async () => {
+    testState.reset(draft);
+    const modelSelection = { instanceId: "claudeAgent", model: "preset-model" } as never;
+    const opened = await useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      { modelSelection },
+    );
+
+    expect(testState.draftStore.setModelSelection).toHaveBeenCalledExactlyOnceWith(
+      opened?.draftId,
+      modelSelection,
+      { replaceOptions: true, explicit: true },
+    );
+    const written = testState.draftStore.setLogicalProjectDraftThreadId.mock.lastCall?.[3];
+    expect(written).toBeDefined();
+    expect(written?.environmentSelection).toBe("auto");
+    expect(written?.loadBalancedEnvironmentId).toBeNull();
+  });
+
   it("opens the draft before the project file is read, then applies its workspace default", async () => {
     testState.reset(draft, { envMode: null, startFromOrigin: false });
     const opened = await useNewThreadHandler()({
@@ -384,6 +403,39 @@ describe("useNewThreadHandler", () => {
     expect(testState.draftStore.setPrompt).toHaveBeenCalledWith(
       "draft-open",
       "Read the playbook. ",
+    );
+  });
+});
+
+describe("useNewThreadHandler with a requested model", () => {
+  it.each([
+    { name: "stored", stored: true },
+    { name: "unmapped", stored: false },
+  ])("switches the open empty $name draft over its earlier model pick", async ({ stored }) => {
+    testState.reset(
+      stored
+        ? {
+            draftId: "draft-open",
+            environmentId: "environment-ssh",
+            promotedTo: null,
+            threadId: "thread-open",
+          }
+        : null,
+    );
+    testState.openEmptyDraft("draft-open");
+    testState.pickModelInDraft();
+    const modelSelection = { instanceId: "claudeAgent", model: "preset-model" } as never;
+
+    const opened = await useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      { modelSelection },
+    );
+
+    expect(opened?.draftId).toBe("draft-open");
+    expect(testState.draftStore.setModelSelection).toHaveBeenCalledExactlyOnceWith(
+      "draft-open",
+      modelSelection,
+      { replaceOptions: true, explicit: true },
     );
   });
 });

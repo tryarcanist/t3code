@@ -62,6 +62,8 @@ New default bindings are added on startup without overwriting customized command
 
 Each rule requires `key` and `command`, plus an optional `when` condition. Project scripts use `script.{id}.run` (e.g. `script.test.run`).
 
+Each model preset in **Settings → Threads** gets a `chat.newPreset.<id>` command that starts a new thread with that preset. These are unbound by default; assign keys in **Settings → Keybindings**.
+
 Join modifiers and keys with `+` (`mod`, `cmd`/`meta`, `ctrl`/`control`, `alt`/`option`, `shift`).
 
 ### When conditions

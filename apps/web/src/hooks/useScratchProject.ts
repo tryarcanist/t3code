@@ -9,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { getMessages, msg } from "gt-react";
 import { useContext } from "react";
@@ -80,12 +81,18 @@ export function createScratchProjectActions(input: {
     return null;
   };
 
-  const startScratchThread = async (environmentId: EnvironmentId) => {
+  const startScratchThread = async (
+    environmentId: EnvironmentId,
+    options?: { readonly modelSelection?: ModelSelection },
+  ) => {
     const project = await openScratchProject(environmentId);
     if (project) {
-      await input
-        .handleNewThread(scopeProjectRef(project.environmentId, project.id))
-        .catch((error: unknown) => reportScratchFailure(error));
+      const ref = scopeProjectRef(project.environmentId, project.id);
+      await (
+        options?.modelSelection
+          ? input.handleNewThread(ref, { modelSelection: options.modelSelection })
+          : input.handleNewThread(ref)
+      ).catch((error: unknown) => reportScratchFailure(error));
     }
   };
 

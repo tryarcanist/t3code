@@ -1,4 +1,8 @@
 import {
+  commandForModelPreset,
+  presetIdForModelPresetCommand,
+} from "@t3tools/client-runtime/model-presets";
+import {
   STATIC_KEYBINDING_COMMANDS,
   type KeybindingCommand,
   type KeybindingShortcut,
@@ -6,7 +10,7 @@ import {
   type ResolvedKeybindingRule,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts/keybindings";
-import type { ClientSettings } from "@t3tools/contracts/settings";
+import type { ClientSettings, ModelPreset } from "@t3tools/contracts/settings";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
   createKeybindingShortcutMatcher,
@@ -242,6 +246,7 @@ export function keybindingConflictLabels(
   input: { readonly rowId: string; readonly key: string; readonly when: string },
   platform = navigator.platform,
   resolve: MessageResolver = mSource,
+  modelPresets: ReadonlyArray<ModelPreset> = [],
 ): ReadonlyArray<string> {
   if (input.key.trim().length === 0) return [];
   const shortcut = parseKeybindingShortcut(input.key);
@@ -256,7 +261,7 @@ export function keybindingConflictLabels(
       shortcutConflictKey(candidate.binding.shortcut, platform) === conflictKey &&
       conflictsWithWhen(candidate.when, input.when)
     ) {
-      conflicts.push(commandLabel(candidate.command, resolve));
+      conflicts.push(commandLabel(candidate.command, resolve, modelPresets));
     }
   }
   return [...new Set(conflicts)].toSorted();
@@ -327,6 +332,7 @@ export function buildKeybindingRows(
   platform = navigator.platform,
   sendShortcut: ClientSettings["sendShortcut"] = "enter",
   resolve: MessageResolver = mSource,
+  modelPresets: ReadonlyArray<ModelPreset> = [],
 ): ReadonlyArray<KeybindingRow> {
   // Multiline sending can use either shortcut; settings have no active composer prompt.
   const modifierModes =
@@ -390,6 +396,24 @@ export function buildKeybindingRows(
       previewLabels: [],
     });
   }
+  for (const preset of modelPresets) {
+    const command = commandForModelPreset(preset.id);
+    if (!command || boundCommands.has(command)) continue;
+    const id = keybindingRowId(command, "", "");
+    rowsById.set(id, {
+      id,
+      command,
+      key: "",
+      when: "",
+      source: "Custom",
+      isUnassigned: true,
+      defaultKey: null,
+      defaultWhen: "",
+      binding: null,
+      conflicts: [],
+      previewLabels: [],
+    });
+  }
   const rows = [...rowsById.values()];
 
   const rowsWithConflicts = rows.map((row) => {
@@ -402,6 +426,7 @@ export function buildKeybindingRows(
       },
       platform,
       resolve,
+      modelPresets,
     );
     return conflicts.length > 0
       ? Object.assign({}, row, { conflicts: [...new Set(conflicts)].toSorted() })
@@ -426,8 +451,9 @@ export function commandMatchesQuery(
   command: KeybindingCommand,
   query: string,
   resolve: MessageResolver = mSource,
+  modelPresets: ReadonlyArray<ModelPreset> = [],
 ): boolean {
-  return matchesSearchQuery(`${command} ${commandLabel(command, resolve)}`, query);
+  return matchesSearchQuery(`${command} ${commandLabel(command, resolve, modelPresets)}`, query);
 }
 
 const shortcutSearchAliases = new Map([
@@ -465,6 +491,7 @@ export function filterKeybindingRows(
   query: string,
   resolve: MessageResolver = mSource,
   platform = navigator.platform,
+  modelPresets: ReadonlyArray<ModelPreset> = [],
 ): ReadonlyArray<KeybindingRow> {
   const textQuery = foldSearchText(query.trim());
   if (textQuery.length === 0) return rows;
@@ -486,7 +513,7 @@ export function filterKeybindingRows(
   return rows.filter((row) => {
     return (
       matches(row.command) ||
-      matches(commandLabel(row.command, resolve)) ||
+      matches(commandLabel(row.command, resolve, modelPresets)) ||
       // An unassigned row hides its old shortcut and condition, so neither may match.
       (row.isUnassigned
         ? matchesUnassigned
@@ -551,16 +578,21 @@ export function buildWhenVariableOptions(): ReadonlyArray<WhenVariableOption> {
 export function buildKeybindingCommandOptions(
   keybindings: ResolvedKeybindingsConfig,
   resolve: MessageResolver = mSource,
+  modelPresets: ReadonlyArray<ModelPreset> = [],
 ): ReadonlyArray<KeybindingCommandOption> {
   const commands = new Set<KeybindingCommand>(STATIC_KEYBINDING_COMMANDS);
   for (const binding of keybindings) {
     commands.add(binding.command);
   }
+  for (const preset of modelPresets) {
+    const command = commandForModelPreset(preset.id);
+    if (command) commands.add(command);
+  }
   const labels = new Map<KeybindingCommand, string>();
   const label = (command: KeybindingCommand) => {
     const cached = labels.get(command);
     if (cached !== undefined) return cached;
-    const text = commandLabel(command, resolve);
+    const text = commandLabel(command, resolve, modelPresets);
     labels.set(command, text);
     return text;
   };
@@ -666,6 +698,7 @@ const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
 export function commandLabel(
   command: KeybindingCommand,
   resolve: MessageResolver = mSource,
+  modelPresets: ReadonlyArray<ModelPreset> = [],
 ): string {
   const label = COMMAND_LABELS[command];
   if (label) return resolve(label);
@@ -684,6 +717,13 @@ export function commandLabel(
     return resolve(
       msg`Run Script: ${{ name: titleCaseCommandSegment(raw.slice("script.".length, -".run".length)) }}`,
     );
+  }
+  const presetId = presetIdForModelPresetCommand(raw);
+  if (presetId !== null) {
+    const name =
+      modelPresets.find((preset) => preset.id === presetId)?.name ??
+      titleCaseCommandSegment(presetId);
+    return resolve(msg`New Thread: ${{ name }}`);
   }
   return raw.split(".").map(titleCaseCommandSegment).join(": ");
 }
