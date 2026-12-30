@@ -259,7 +259,15 @@ const serviceReconcileFlags = {
   ),
 };
 
-const serviceInstallCommand = Command.make("install", serviceReconcileFlags).pipe(
+const serviceInstallCommand = Command.make("install", {
+  ...serviceReconcileFlags,
+  start: Flag.Boolean("start").pipe(
+    Flag.withDescription(
+      "Start the service once installed. --no-start writes its files only, for a host whose own supervisor runs the launcher.",
+    ),
+    Flag.withDefault(true),
+  ),
+}).pipe(
   Command.withDescription(
     "Install T3 Code as a background service for this user. `t3 up` also chooses how your other devices reach it.",
   ),
@@ -270,6 +278,7 @@ const serviceInstallCommand = Command.make("install", serviceReconcileFlags).pip
         const progress = createUpdateProgress();
         const result = yield* reconcileService({
           allowDowngrade: flags.allowDowngrade,
+          start: flags.start,
           onProgress: progress.report,
         }).pipe(Effect.ensuring(Effect.sync(progress.finish)));
         if (!result.changed) {

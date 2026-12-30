@@ -264,13 +264,18 @@ UNIT_LABEL="com.t3tools.t3code.service"
 PLIST="$HOME/Library/LaunchAgents/$UNIT_LABEL.plist"
 TMUX_BIN=/opt/homebrew/bin/tmux
 
-# True on the mini and the Air, where t3-gui runs the server in tmux and launchd must not.
+unit_disabled() {
+  launchctl print-disabled "gui/$(id -u)" 2>/dev/null |
+    grep -E "\"$UNIT_LABEL\" => (disabled|true)" >/dev/null
+}
+
+# True on a headless Mac, where t3-gui runs the server in tmux and launchd must not.
+# No unit file is needed: jarvis disables the unit before T3's first install.
 # The Pro also has a `gui` session, but launchd owns its server.
 runs_in_gui_tmux() {
-  [[ -f "$PLIST" && -x "$TMUX_BIN" ]] || return 1
+  [[ -x "$TMUX_BIN" ]] || return 1
   "$TMUX_BIN" has-session -t gui 2>/dev/null || return 1
-  "$TMUX_BIN" list-windows -t gui -F '#{window_name}' | grep -x t3 >/dev/null ||
-    launchctl print-disabled "gui/$(id -u)" | grep -E "\"$UNIT_LABEL\" => (disabled|true)" >/dev/null
+  "$TMUX_BIN" list-windows -t gui -F '#{window_name}' | grep -x t3 >/dev/null || unit_disabled
 }
 
 repoint_plist() {
@@ -320,6 +325,14 @@ restart_service() {
     systemctl --user daemon-reload
     systemctl --user restart t3code.service
   elif runs_in_gui_tmux; then
+    if [[ ! -f "$PLIST" ]]; then
+      # First install. `t3 up` would enable and load the unit, which raises a Desktop
+      # prompt on the locked screen, so only the files are written and t3-gui starts it.
+      # A new service listens on this machine only unless service.env opens the tailnet.
+      grep -Eqs '^[[:space:]]*(export[[:space:]]+)?T3CODE_(LAN|HOST)=' "$T3CODE_HOME/service.env" ||
+        echo "T3CODE_LAN=true" >>"$T3CODE_HOME/service.env"
+      "$BIN_DIR/t3" service install --no-start >&2
+    fi
     service_state write
     repoint_plist
     launchctl disable "gui/$(id -u)/$UNIT_LABEL" || true
@@ -329,8 +342,7 @@ restart_service() {
     fi
     # t3-gui looks for a missing window only every 20 s.
     wait_seconds=45
-  elif [[ -f "$PLIST" ]] &&
-    launchctl print-disabled "gui/$(id -u)" 2>/dev/null | grep -E "\"$UNIT_LABEL\" => (disabled|true)" >/dev/null; then
+  elif unit_disabled; then
     die "$UNIT_LABEL is disabled (managed by t3-gui), but tmux session 'gui' is not running. Start 'gui' tmux rather than re-enabling launchd."
   elif [[ -f "$PLIST" ]]; then
     "$BIN_DIR/t3" service install >&2
