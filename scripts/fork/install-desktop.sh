@@ -34,9 +34,11 @@ done
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-APP_NAME="T3 Code (Beta)"
+APP_NAME="T3 Code (Fork)"
+LEGACY_APP_NAME="T3 Code (Beta)"
 BUILT="$PWD/release/mac-arm64/$APP_NAME.app"
 INSTALLED="/Applications/$APP_NAME.app"
+LEGACY_INSTALLED="/Applications/$LEGACY_APP_NAME.app"
 
 export PATH="$HOME/.cargo/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
 env_file="$HOME/.config/vite-plus/env"
@@ -76,29 +78,39 @@ fi
 # Copy first: the app is down only for the renames below.
 incoming="/Applications/.$APP_NAME.fork-incoming.app"
 previous="/Applications/.$APP_NAME.fork-previous.app"
+legacy_previous="/Applications/.$LEGACY_APP_NAME.fork-previous.app"
 cleanup() {
   if [[ -d "$previous" && ! -e "$INSTALLED" ]]; then mv "$previous" "$INSTALLED"; fi
+  if [[ -d "$legacy_previous" && ! -e "$INSTALLED" && ! -e "$LEGACY_INSTALLED" ]]; then
+    mv "$legacy_previous" "$LEGACY_INSTALLED"
+  fi
   rm -rf "$incoming"
 }
 trap cleanup EXIT
 rm -rf "$incoming"
 ditto "$BUILT" "$incoming"
 
-is_running() { [[ "$(osascript -e "application \"$APP_NAME\" is running")" == true ]]; }
-if is_running; then
-  log "Quitting $APP_NAME"
-  osascript -e "tell application \"$APP_NAME\" to quit"
-  for _ in $(seq 30); do
-    is_running || break
-    sleep 1
-  done
-  if is_running; then die "$APP_NAME did not quit within 30s. Nothing was replaced."; fi
-fi
+is_running() { [[ "$(osascript -e "application \"$1\" is running")" == true ]]; }
+for running_name in "$APP_NAME" "$LEGACY_APP_NAME"; do
+  if is_running "$running_name"; then
+    log "Quitting $running_name"
+    osascript -e "tell application \"$running_name\" to quit"
+    for _ in $(seq 30); do
+      is_running "$running_name" || break
+      sleep 1
+    done
+    if is_running "$running_name"; then die "$running_name did not quit within 30s. Nothing was replaced."; fi
+  fi
+done
 
-# Set the old app aside before Homebrew can delete it, so a failure can restore it.
+# Set any existing app aside before Homebrew can delete it, so a failure can restore it.
 if [[ -e "$INSTALLED" ]]; then
   rm -rf "$previous"
   mv "$INSTALLED" "$previous"
+fi
+if [[ -e "$LEGACY_INSTALLED" ]]; then
+  rm -rf "$legacy_previous"
+  mv "$LEGACY_INSTALLED" "$legacy_previous"
 fi
 if command -v brew >/dev/null 2>&1 && brew list --cask t3-code >/dev/null 2>&1; then
   # Homebrew would put the stock app back on upgrade. Never --zap: it deletes user data.
@@ -106,7 +118,7 @@ if command -v brew >/dev/null 2>&1 && brew list --cask t3-code >/dev/null 2>&1; 
   brew uninstall --cask --force t3-code
 fi
 mv "$incoming" "$INSTALLED"
-rm -rf "$previous"
+rm -rf "$previous" "$legacy_previous"
 
 open "$INSTALLED"
 log "Installed and opened $INSTALLED"
