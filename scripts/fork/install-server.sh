@@ -247,18 +247,14 @@ install_runtime() {
   if [[ -n "$previous" ]]; then rm -rf "$previous"; fi
 
   # Replace, not rewrite: a symlink here must not redirect the write.
-  if [[ "$from_source" -eq 1 ]]; then
-    cp "$version_dir/t3" "$BIN_DIR/.t3.fork-tmp"
-  else
-    printf "#!/bin/sh\nexec '%s/t3' \"\$@\"\n" "$version_dir" >"$BIN_DIR/.t3.fork-tmp"
-  fi
+  printf "#!/bin/sh\nexec '%s/t3' \"\$@\"\n" "$version_dir" >"$BIN_DIR/.t3.fork-tmp"
   chmod 755 "$BIN_DIR/.t3.fork-tmp"
   mv -f "$BIN_DIR/.t3.fork-tmp" "$BIN_DIR/t3"
-  # launchd starts this copy, and t3 refreshes it only when the version changes. The Node
-  # path in it can go stale before that.
+  # launchd starts this copy, and t3 refreshes it only when the version changes.
   local launcher="$T3CODE_HOME/runtime/launcher"
   if [[ "$from_source" -eq 1 && -f "$launcher/t3" ]]; then
-    cp "$version_dir/t3" "$launcher/.t3.fork-tmp"
+    printf "#!/bin/sh\nexec '%s/t3' \"\$@\"\n" "$version_dir" >"$launcher/.t3.fork-tmp"
+    chmod 755 "$launcher/.t3.fork-tmp"
     mv -f "$launcher/.t3.fork-tmp" "$launcher/t3"
   fi
   log "Installed t3 $version in $version_dir"
