@@ -192,18 +192,23 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Fills $staging with a t3 that runs this checkout's build on Node.
+# Fills $staging with a standalone Node-launched server outside ~/Desktop (so macOS TCC never blocks launchd).
 stage_source_runtime() {
   load_toolchain
-  log "Building t3 to run from $repo_root"
+  log "Building and staging t3 for $host_platform-$host_arch"
   build_js
+  mkdir -p "$staging/app"
+  pnpm --filter t3 --prod deploy --legacy "$staging/app" >&2
+  cp -R apps/server/dist "$staging/app/dist"
   # `vp`'s own `node` picks a version from the working directory; pin the real binary.
   local node_bin
   node_bin="$(node -p process.execPath)"
-  printf "#!/bin/sh\nexec '%s' '%s/apps/server/dist/bin.mjs' \"\$@\"\n" \
-    "$node_bin" "$repo_root" >"$staging/t3"
+  cat >"$staging/t3" <<EOF
+#!/bin/sh
+DIR="\$(CDPATH= cd -- "\$(dirname -- "\$0")" && pwd)"
+exec '$node_bin' "\$DIR/app/dist/bin.mjs" "\$@"
+EOF
   chmod 755 "$staging/t3"
-  git rev-parse HEAD >apps/server/dist/.fork-commit
 }
 
 install_runtime() {
@@ -334,9 +339,11 @@ restart_service() {
   elif [[ -f "$PLIST" ]]; then
     "$BIN_DIR/t3" service install >&2
     "$BIN_DIR/t3" service restart >&2
+    if [[ "$from_source" -eq 1 ]]; then wait_seconds=60; fi
   else
     # A first `service install` listens on this machine only; `up --lan` also opens the tailnet.
     "$BIN_DIR/t3" up --lan --no-connect >&2
+    if [[ "$from_source" -eq 1 ]]; then wait_seconds=60; fi
   fi
 }
 
