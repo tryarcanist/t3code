@@ -94,6 +94,7 @@ import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
 import { DEFAULT_THREAD_ROW_PERMISSIONS } from "../../state/thread-row-permissions";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
+import { hasUserNotificationsAtom } from "../../state/user-notifications";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { useThreadRowLayout, useThreadSwipes } from "../threads/thread-row-layout";
@@ -642,6 +643,23 @@ export function HomeScreen(props: HomeScreenProps) {
       (props.projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
         scopedProjectGroup !== null ||
         (threadListLayout.projectFolders?.length ?? 0) > 0));
+  const discovering = useAtomValue(
+    relayEnvironmentDiscovery.stateValueAtom,
+    (state) => !props.catalogState.hasConnections && state.refreshing,
+  );
+  const emptyState = deriveHomeEmptyState(
+    discovering ? { ...props.catalogState, isLoadingConnections: true } : props.catalogState,
+    props.projects.length,
+    m,
+  );
+  const hasNotifications = useAtomValue(hasUserNotificationsAtom);
+  // Every thread can be archived while a notification from one is still unread.
+  const showsList = hasAnyThreads || (hasNotifications && !emptyState.loading);
+  // A search hides the notifications, so it leaves nothing above the empty message.
+  const showsAndroidEmpty =
+    Platform.OS === "android" &&
+    threadListItems.length === 0 &&
+    (hasSearchQuery || !hasNotifications);
   const listPaddingBottom = Math.max(
     noticeClearance,
     Platform.OS === "ios"
@@ -650,7 +668,7 @@ export function HomeScreen(props: HomeScreenProps) {
         ? workspace.bottomClearance
         : Math.max(insets.bottom, 16, (fabTop ?? 0) + 12),
   );
-  const listMounted = hasAnyThreads && (Platform.OS !== "android" || threadListItems.length > 0);
+  const listMounted = showsList && !showsAndroidEmpty;
   // Android unmounts the list for an empty search. A remount measures rows afresh, so a pixel
   // offset drifts; anchor on the row that was at the top when returning to the unfiltered list.
   const [lastListMounted, setLastListMounted] = useState(listMounted);
@@ -976,15 +994,6 @@ export function HomeScreen(props: HomeScreenProps) {
     props.selectedEnvironmentId === null
       ? null
       : (environmentLabelsById.get(props.selectedEnvironmentId) ?? "this environment");
-  const discovering = useAtomValue(
-    relayEnvironmentDiscovery.stateValueAtom,
-    (state) => !props.catalogState.hasConnections && state.refreshing,
-  );
-  const emptyState = deriveHomeEmptyState(
-    discovering ? { ...props.catalogState, isLoadingConnections: true } : props.catalogState,
-    props.projects.length,
-    m,
-  );
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}
@@ -1010,7 +1019,7 @@ export function HomeScreen(props: HomeScreenProps) {
     />
   );
 
-  if (!hasAnyThreads) {
+  if (!showsList) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
@@ -1144,7 +1153,7 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListItems.length === 0) {
+  if (showsAndroidEmpty) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">

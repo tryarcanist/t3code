@@ -24,6 +24,8 @@ const step = (input: Partial<Parameters<typeof notificationJumpStep>[0]>) =>
     entries: [sent("item-2")],
     loading: false,
     history,
+    citationKey: null,
+    citationKeyAtStart: null,
     ...input,
   });
 
@@ -56,4 +58,15 @@ it("waits for the thread, then loads back to the message, also from inside a gap
 it("gives up once the whole thread is loaded without the message", () => {
   expect(step({ history: { ...history, hasMoreHistory: false } })).toEqual({ _tag: "missing" });
   expect(step({ history: undefined })).toEqual({ _tag: "missing" });
+});
+
+it("gives way to a quote opened while the message loads", () => {
+  const entries = [sent("item-1")];
+  const opened = { citationKey: "quote-2", citationKeyAtStart: "quote-1" };
+  expect(step(opened)).toEqual({ _tag: "replaced" });
+  expect(step({ ...opened, entries })).toEqual({ _tag: "replaced" });
+  // The quote link the thread already had open is older than the click.
+  const open = { citationKey: "quote-1", citationKeyAtStart: "quote-1" };
+  expect(step({ ...open, entries })).toEqual({ _tag: "show", entryId: "item-1" });
+  expect(step({ ...open, citationKey: null })).toEqual({ _tag: "load", failed: false });
 });

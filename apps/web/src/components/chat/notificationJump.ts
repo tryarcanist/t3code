@@ -16,6 +16,8 @@ interface NotificationJumpInput {
   /** The thread's newest rows may still be on their way. */
   readonly loading: boolean;
   readonly history: MessagesTimelineHistoryControls | undefined;
+  /** The quote link that is open. */
+  readonly citationKey: string | null;
 }
 
 /**
@@ -27,7 +29,16 @@ export function notificationJumpStep({
   entries,
   loading,
   history,
-}: NotificationJumpInput & { readonly sourceId: string }) {
+  citationKey,
+  citationKeyAtStart,
+}: NotificationJumpInput & {
+  readonly sourceId: string;
+  /** The quote link that was open when the notification was clicked. */
+  readonly citationKeyAtStart: string | null;
+}) {
+  if (citationKey !== null && citationKey !== citationKeyAtStart) {
+    return { _tag: "replaced" } as const;
+  }
   const entry = entries.find(
     (candidate) =>
       candidate.kind === "sent-message" &&
@@ -57,20 +68,24 @@ interface NotificationReveal {
  */
 export function useNotificationJump({
   threadRef,
-  citationKey,
   onMissing,
   ...input
 }: NotificationJumpInput & {
   readonly threadRef: ScopedThreadRef | null;
-  readonly citationKey: string | null;
   readonly onMissing: () => void;
 }): AssistantCitationRequest | null {
-  const { history } = input;
+  const { history, citationKey } = input;
   const threadKey = threadRef === null ? null : scopedThreadKey(threadRef);
   const sourceId = useSyncExternalStore(subscribeThreadMessageJump, () =>
     threadKey === null ? null : pendingThreadMessageJump(threadKey),
   );
-  const step = sourceId === null ? null : notificationJumpStep({ ...input, sourceId });
+  // Read when the jump starts: once the message loads, a quote opened meanwhile looks older than it.
+  const jumpKey = sourceId === null ? null : `${threadKey}:${sourceId}`;
+  const [start, setStart] = useState({ jumpKey, citationKey });
+  if (start.jumpKey !== jumpKey) setStart({ jumpKey, citationKey });
+  const citationKeyAtStart = start.jumpKey === jumpKey ? start.citationKey : citationKey;
+  const step =
+    sourceId === null ? null : notificationJumpStep({ ...input, sourceId, citationKeyAtStart });
   const [reveal, setReveal] = useState<NotificationReveal | null>(null);
   // Coming back to the thread must not jump again, and a quote clicked since takes over.
   const replaced =
@@ -107,7 +122,7 @@ export function useNotificationJump({
     }
     loadingToward.current = null;
     finishThreadMessageJump(threadKey);
-    if (next._tag !== "show") onMissing();
+    if (next._tag !== "show" && next._tag !== "replaced") onMissing();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads earlier history from the server until the message arrives, then clears the pending jump
   useEffect(() => {

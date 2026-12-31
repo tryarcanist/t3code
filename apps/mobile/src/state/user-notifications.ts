@@ -20,3 +20,8 @@ export const userNotificationListsAtom = Atom.make((get) =>
     };
   }),
 ).pipe(Atom.withLabel("mobile:user-notification-lists"));
+
+/** Whether the Notifications section has rows, so a list with no threads still mounts for them. */
+export const hasUserNotificationsAtom = Atom.map(userNotificationListsAtom, (lists) =>
+  lists.some(({ notifications }) => notifications.length > 0),
+).pipe(Atom.withLabel("mobile:has-user-notifications"));
