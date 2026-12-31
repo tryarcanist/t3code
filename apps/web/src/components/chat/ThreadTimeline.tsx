@@ -11,7 +11,11 @@ import {
 } from "../ChatView.logic";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
+import type { CitedHistory } from "./citationProcedure";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { useNotificationJump } from "./notificationJump";
+
+const HISTORY_FOUND: CitedHistory = { _tag: "found" };
 
 /**
  * The timeline with the streamed text. ChatView reads the thread through its quiet
@@ -26,6 +30,7 @@ export function ThreadTimeline({
   activeThreadKey,
   syncing,
   detailLoading,
+  onNotificationMissing,
   ...timelineProps
 }: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
@@ -37,6 +42,8 @@ export function ThreadTimeline({
   activeThreadKey: string | null;
   syncing: boolean;
   detailLoading: boolean;
+  /** A clicked notification's message is no longer in the thread. */
+  onNotificationMissing: () => void;
 }) {
   const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
   const nodes = useThreadNodes(threadDetailRef);
@@ -64,9 +71,24 @@ export function ThreadTimeline({
     }
     rememberReadyThreadTimeline({ threadKey: activeThreadKey, entries });
   }, [activeThreadKey, detailLoading, entries]);
+  const notificationJump = useNotificationJump({
+    threadRef: threadDetailRef,
+    entries: displayedEntries,
+    loading: syncing || detailLoading,
+    history: timelineProps.historyControls,
+    citationKey: timelineProps.citationRequest?.key ?? null,
+    onMissing: onNotificationMissing,
+  });
   return (
     <FileLinkOpenerContext value={openFileLinkFromChat}>
-      <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+      <MessagesTimeline
+        {...timelineProps}
+        {...(notificationJump
+          ? { citationRequest: notificationJump, citationHistory: HISTORY_FOUND }
+          : {})}
+        syncing={syncing}
+        timelineEntries={displayedEntries}
+      />
     </FileLinkOpenerContext>
   );
 }

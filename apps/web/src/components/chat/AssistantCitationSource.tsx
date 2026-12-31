@@ -104,7 +104,8 @@ export function observeAssistantCitationCommentSource({
 }
 
 export interface AssistantCitationRequest {
-  citation: AssistantCitation;
+  /** Without quoted text the whole message is the target, as when Notifications opens it. */
+  citation: AssistantCitation | Pick<AssistantCitation, "environmentId" | "threadId" | "messageId">;
   key: string;
 }
 
@@ -117,6 +118,12 @@ export interface AssistantCitationTarget extends AssistantCitationRequest {
     pulse?: { startedAt: number; reducedMotion: boolean };
   }>;
   onComplete: () => void;
+}
+
+function wholeMessageRange(root: HTMLElement): Range {
+  const range = root.ownerDocument.createRange();
+  range.selectNodeContents(root);
+  return range;
 }
 
 function observeAssistantCitationSource(
@@ -137,6 +144,7 @@ function observeAssistantCitationSource(
 ) {
   const activation = request.activationRef.current;
   if (activation.dismissed) return;
+  const quote = "text" in request.citation ? request.citation : null;
   const scrollNode = list.getScrollableNode();
   if (!(scrollNode instanceof HTMLElement)) return;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -191,7 +199,7 @@ function observeAssistantCitationSource(
     const state = list.getState();
     const index = state.indexByKey(itemKey);
     if (index === undefined || !(state.sizeAtIndex(index) > 0)) return;
-    const range = resolveAssistantCitationRange(root, request.citation);
+    const range = quote ? resolveAssistantCitationRange(root, quote) : wholeMessageRange(root);
     const rect = (range ?? root).getBoundingClientRect();
     if (rect.height <= 0 || scrollNode.clientHeight <= 0) {
       clear();
@@ -220,6 +228,7 @@ function observeAssistantCitationSource(
             activation.dismissed = true;
             clear();
             request.onComplete();
+            if (!quote) return;
             toastManager.add({
               type: "warning",
               title: m(msg("Could not open the cited response")),

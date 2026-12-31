@@ -117,6 +117,15 @@ An agent can also designate a PR for review when it launches a dedicated thread.
 - **Command palette** (`Cmd/Ctrl+K`): Searches threads across connected environments by title, branch, PR, project, and message contents (use `"exact phrase"` for exact matches). On mobile, use the thread list search (or `Cmd+K` on iPad with a keyboard).
 - **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy link** in the thread menu (or **Copy thread** on mobile) to force a thread link, or **Copy other → Thread ID** for scripts and the `t3` CLI.
 
+## Notifications
+
+**Notifications** lists the messages agents want you to see while you are away from their threads, such as a result you asked for or a decision they need. It covers every connected environment. On web and desktop it is at the bottom of the sidebar, and it shows once you have a notification.
+
+- **Get one**: An agent posts to the list with its `send_to_user` tool and a short `notify` title. You can ask for it: "Notify me when the migration is done."
+- **Open the message**: Click or tap a notification. Its thread opens at that message, and the notification is marked read.
+- **See older ones**: The list shows unread notifications and the last few you read. The clock button shows or hides the rest.
+- **Mark all read**: Use the check button beside **Notifications**. On web and desktop, the command palette also has **Mark all notifications read**.
+
 ## Usage limits, subagents, and thread details
 
 - **Usage limits**: When a provider hits a rate/usage limit (**Limited**), press **Resume** in an empty composer after reset (or send a message). If the provider reports a reset time, choose **Resume at reset** or **Snooze until reset**—or enable defaults in **Settings → Threads** (**Resume after usage limits** / **Snooze until limits reset**). If the provider refuses a scheduled resume without giving a new reset time, T3 Code retries after 2, 5, and 15 minutes. Choose **Cancel auto-resume** or stop the thread to cancel the next retry.

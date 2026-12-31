@@ -73,6 +73,7 @@ import {
   ArrowLeftIcon,
   BotIcon,
   BugIcon,
+  CheckCheckIcon,
   ChartNoAxesColumnIcon,
   GiftIcon,
   CheckIcon,
@@ -145,6 +146,10 @@ import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
+import {
+  useMarkAllUserNotificationsRead,
+  useUserNotificationLists,
+} from "../state/userNotifications";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
@@ -942,6 +947,7 @@ function OpenCommandPaletteDialog(props: {
   const canTriage =
     useAtomValue(serverEnvironment.prepareTriage.permissionAtom(triageEnvironmentId)) &&
     supportsTriage(triageEnvironmentId);
+  const markAllNotificationsRead = useMarkAllUserNotificationsRead(useUserNotificationLists());
   const currentProject = resolveCommandPaletteProject(
     projectByKey,
     currentProjectEnvironmentId,
@@ -2072,6 +2078,17 @@ function OpenCommandPaletteDialog(props: {
       triggerNextNeedsAttention();
     },
   });
+
+  if (markAllNotificationsRead) {
+    actionItems.push({
+      kind: "action",
+      value: "action:mark-all-notifications-read",
+      title: gt`Mark all notifications read`,
+      searchTerms: ["notifications", "mark read", "unread", "clear", "inbox"],
+      icon: <CheckCheckIcon className={ITEM_ICON_CLASS} />,
+      run: async () => markAllNotificationsRead(),
+    });
+  }
 
   if (environments.some((environment) => environment.serverConfig !== null)) {
     actionItems.push({
