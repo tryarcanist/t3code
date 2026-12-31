@@ -4421,6 +4421,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onDropProject={dropProject}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
+                              onOpenThread={navigateToThread}
                               onContextMenu={handleProjectFolderContextMenu}
                             />,
                           );

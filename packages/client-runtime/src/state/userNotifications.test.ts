@@ -20,6 +20,11 @@ const make = (id: string, createdAt: string, readAt?: string): UserNotification 
   ...(readAt === undefined ? {} : { readAt }),
 });
 
+const listedLineage = {
+  parentThreadId: null,
+  relationshipToParent: null,
+  rootThreadId: ThreadId.make("root"),
+};
 const pro = EnvironmentId.make("pro");
 const mini = EnvironmentId.make("mini");
 
@@ -80,6 +85,8 @@ it("a project folder shows its newest unread notification, else its working thre
     latestRun: null,
     runtime: null,
     interactionMode: "default",
+    archivedAt: null,
+    lineage: listedLineage,
   } as const;
   const idle = { ...working, remoteWorking: false };
   const here = [{ environmentId: mini, projectId: "project" }];
@@ -98,4 +105,16 @@ it("a project folder shows its newest unread notification, else its working thre
   expect(
     resolveProjectFolderStatusLine({ memberProjectRefs: elsewhere, rows, threads: [idle] }),
   ).toBeNull();
+  // A subagent or an archived thread is not a thread the user counts.
+  expect(
+    resolveProjectFolderStatusLine({
+      memberProjectRefs: elsewhere,
+      rows,
+      threads: [
+        working,
+        { ...working, lineage: { ...listedLineage, relationshipToParent: "subagent" as const } },
+        { ...working, archivedAt: "2026-12-31T00:00:00.000Z" },
+      ],
+    }),
+  ).toEqual({ type: "working", count: 1 });
 });

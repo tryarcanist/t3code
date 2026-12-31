@@ -12395,6 +12395,7 @@
   "231c9f85d96ddef0": ["Zgłoszenie ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [["count", "plural", { "few": [["count"], " powiązane zgłoszenia"], "many": [["count"], " powiązanych zgłoszeń"], "one": [["count"], " powiązane zgłoszenie"], "other": [["count"], " powiązanych zgłoszeń"] }]],
   "5d951bbad16901a1": "Przypięty",
+  "0a6db18e8078b3ff": [["count", "plural", { "few": [["count"], " wątki pracują"], "many": [["count"], " wątków pracuje"], "one": [["count"], " wątek pracuje"], "other": [["count"], " wątku pracuje"] }]],
   "c44f94c59e5d5430": [["count", "plural", { "few": [0, " podagenty działają"], "many": [0, " podagentów działa"], "one": [0, " podagent działa"], "other": [0, " podagenta działa"] }]],
   "2e39e8c8279662d7": "Obudź wątek teraz",
   "a8f30f631e2b010e": "Oczekiwanie na synchronizację ze swoim środowiskiem",

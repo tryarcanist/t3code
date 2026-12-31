@@ -11139,6 +11139,7 @@
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [["count", "plural", { "one": [["count"], " linked issue"], "other": [["count"], " linked issues"] }]],
   "5d951bbad16901a1": "Pinned",
+  "0a6db18e8078b3ff": [["count", "plural", { "one": [["count"], " thread working"], "other": [["count"], " threads working"] }]],
   "c44f94c59e5d5430": [["count", "plural", { "one": [0, " subagent running"], "other": [0, " subagents running"] }]],
   "2e39e8c8279662d7": "Wake thread now",
   "a8f30f631e2b010e": "Waiting to sync with its environment",

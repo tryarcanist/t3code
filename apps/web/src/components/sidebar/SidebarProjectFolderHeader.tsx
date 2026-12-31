@@ -1,21 +1,27 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { ChevronDownIcon, PinIcon, PlusIcon } from "lucide-react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { memo, useState } from "react";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { memo, type MouseEvent, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
+import { useOpenUserNotification, useProjectFolderStatusLine } from "../../state/userNotifications";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+/** Under the project name, past the icon and its gap. */
+const STATUS_LINE_CLASS_NAME =
+  "absolute top-6.5 right-(--sidebar-row-content-inset) left-[calc(var(--sidebar-row-content-inset)+1.375rem)] flex h-5 items-center rounded-sm px-1 text-left text-xs text-sidebar-muted-foreground";
 
 const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 
@@ -45,7 +51,8 @@ export function sidebarFolderRowId(projectKey: string) {
 /**
  * A project folder in the boring sidebar. It reads like a shelf header: a trailing
  * count and chevron, with the count only while closed and a status dot whenever hidden
- * threads need you.
+ * threads need you. A second line shows the project's newest unread notification, or how many
+ * of its threads are working.
  */
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
@@ -56,6 +63,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   onDropProject: (group: SidebarProjectSnapshot) => void;
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
+  onOpenThread: (threadRef: ScopedThreadRef) => unknown;
   onContextMenu: (
     group: SidebarProjectSnapshot,
     position: { x: number; y: number },
@@ -90,6 +98,12 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       )
     : null;
   const hasCount = collapsed && hiddenThreads.length > 0;
+  const statusLine = useProjectFolderStatusLine(group.memberProjectRefs);
+  const openNotification = useOpenUserNotification(props.onOpenThread);
+  const openContextMenu = (event: MouseEvent) => {
+    event.preventDefault();
+    props.onContextMenu(group, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
+  };
   return (
     <li
       data-testid="sidebar-project-folder"
@@ -129,15 +143,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         }}
         data-thread-move-over={dragOver ? "" : undefined}
         onClick={() => props.onToggle(group)}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          props.onContextMenu(
-            group,
-            { x: event.clientX, y: event.clientY },
-            contextMenuSourceOf(event),
-          );
-        }}
-        className="flex h-8 w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
+        onContextMenu={openContextMenu}
+        className={cn(
+          "flex w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70",
+          statusLine === null ? "h-8" : "h-12 pb-4",
+        )}
       >
         <ProjectFavicon
           project={group}
@@ -178,13 +188,13 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         {/* Widens to the new-thread button while it shows; empty, it also gives back its flex gap. */}
         <span
           className={cn(
-            "flex min-w-0 shrink-0 justify-end group-hover/project-folder:min-w-4 group-has-[[data-sidebar-action-for]:focus]/project-folder:min-w-4 pointer-coarse:min-w-4",
+            "flex min-w-0 shrink-0 justify-end group-hover/project-folder:min-w-4 group-has-[[data-folder-new-thread]:focus]/project-folder:min-w-4 pointer-coarse:min-w-4",
             !hasCount &&
-              "-ml-2.5 group-hover/project-folder:ml-0 group-has-[[data-sidebar-action-for]:focus]/project-folder:ml-0 pointer-coarse:ml-0",
+              "-ml-2.5 group-hover/project-folder:ml-0 group-has-[[data-folder-new-thread]:focus]/project-folder:ml-0 pointer-coarse:ml-0",
           )}
         >
           {hasCount ? (
-            <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
+            <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-folder-new-thread]:focus]/project-folder:invisible pointer-coarse:invisible">
               {hiddenThreads.length}
             </span>
           ) : null}
@@ -197,12 +207,50 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           )}
         />
       </button>
+      {statusLine?.type === "notification" ? (
+        <button
+          type="button"
+          data-sidebar-action-for={rowId}
+          onClick={() => openNotification(statusLine.row)}
+          onContextMenu={openContextMenu}
+          className={cn(
+            STATUS_LINE_CLASS_NAME,
+            "cursor-pointer outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            // The whole header takes a dragged project.
+            props.draggedProject && "pointer-events-none",
+          )}
+        >
+          <span className="sr-only">
+            {gt({ context: "sidebar notification status, read before its title" })`Unread:`}
+          </span>
+          <span
+            className="min-w-0 flex-1 truncate"
+            dir={textDirection(statusLine.row.notification.title) ?? "auto"}
+          >
+            {statusLine.row.notification.title}
+          </span>
+        </button>
+      ) : statusLine?.type === "working" ? (
+        // Clicks fall through to the header, which toggles the folder.
+        <span className={cn(STATUS_LINE_CLASS_NAME, "pointer-events-none")}>
+          <span className="min-w-0 flex-1 truncate">
+            {gt`${plural(
+              { count: statusLine.count },
+              {
+                one: part`${{ count: statusLine.count }} thread working`,
+                other: part`${{ count: statusLine.count }} threads working`,
+              },
+            )}`}
+          </span>
+        </span>
+      ) : null}
       {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
-      <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
+      <span className="absolute top-0 right-6 flex h-8 items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
         <SharedTooltipTrigger
           render={
             <Button
               data-sidebar-action-for={rowId}
+              data-folder-new-thread
               size="icon-xs"
               variant="ghost-muted"
               aria-label={gt`New thread in ${{ project: group.displayName }}`}

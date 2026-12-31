@@ -1,11 +1,8 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   buildUserNotificationRows,
   countUnreadUserNotifications,
-  requestUserNotificationJump,
   type UserNotificationRow,
 } from "@t3tools/client-runtime/state/userNotifications";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Schema from "effect/Schema";
 import { part, plural, useGT } from "gt-react";
@@ -15,17 +12,12 @@ import { memo, useState } from "react";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
-import { readThreadShell } from "../../state/entities";
 import { useEnvironmentMachine } from "../../state/environments";
-import { serverEnvironment } from "../../state/server";
-import { readEnvironmentScope } from "../../state/session";
-import { useAtomCommand } from "../../state/use-atom-command";
 import {
   useMarkAllUserNotificationsRead,
+  useOpenUserNotification,
   useUserNotificationLists,
 } from "../../state/userNotifications";
-import { revealThreadPopout } from "../../threadPopoutStore";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
@@ -52,7 +44,7 @@ export const SidebarNotifications = memo(function SidebarNotifications({
   const gt = useGT();
   const lists = useUserNotificationLists();
   const markAllRead = useMarkAllUserNotificationsRead(lists);
-  const markRead = useAtomCommand(serverEnvironment.markUserNotificationsRead);
+  const openRow = useOpenUserNotification(onOpenThread);
   const [expanded, setExpanded] = useLocalStorage(NOTIFICATIONS_EXPANDED_KEY, true, Schema.Boolean);
   const [includeRead, setIncludeRead] = useState(false);
   const rows = buildUserNotificationRows(lists, { includeRead });
@@ -60,16 +52,6 @@ export const SidebarNotifications = memo(function SidebarNotifications({
 
   const unreadCount = countUnreadUserNotifications(rows);
   const historyLabel = includeRead ? gt`Hide older notifications` : gt`Show older notifications`;
-  const openRow = (row: UserNotificationRow) => {
-    const { environmentId, notification } = row;
-    requestUserNotificationJump(row);
-    if (row.unread && readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
-      void markRead({ environmentId, input: { ids: [notification.id] } });
-    }
-    const threadRef = scopeThreadRef(environmentId, notification.threadId);
-    if (revealThreadPopout(threadRef)) return;
-    onOpenThread(resolveThreadOpenRoute(threadRef, readThreadShell(threadRef), false));
-  };
 
   return (
     <SidebarGroup

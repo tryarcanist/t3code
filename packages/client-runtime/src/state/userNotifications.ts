@@ -1,4 +1,8 @@
 import type { EnvironmentId, MessageId } from "@t3tools/contracts/baseSchemas";
+import {
+  isListedThreadLineage,
+  type OrchestrationV2AppThreadLineage,
+} from "@t3tools/contracts/orchestrationV2";
 import type { UserNotification } from "@t3tools/contracts/userNotification";
 
 import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
@@ -82,7 +86,12 @@ export function resolveProjectFolderStatusLine(input: {
     readonly projectId: string;
   }>;
   readonly rows: ReadonlyArray<UserNotificationRow>;
-  readonly threads: ReadonlyArray<Parameters<typeof isThreadWorking>[0]>;
+  readonly threads: ReadonlyArray<
+    Parameters<typeof isThreadWorking>[0] & {
+      readonly archivedAt: unknown;
+      readonly lineage: OrchestrationV2AppThreadLineage;
+    }
+  >;
 }): ProjectFolderStatusLine | null {
   const row = input.rows.find(
     (candidate) =>
@@ -95,6 +104,13 @@ export function resolveProjectFolderStatusLine(input: {
   );
   if (row !== undefined) return { type: "notification", row };
   let count = 0;
-  for (const thread of input.threads) if (isThreadWorking(thread)) count++;
+  // Subagents and side chats arrive as threads too, but the user counts only listed ones.
+  for (const thread of input.threads)
+    if (
+      thread.archivedAt === null &&
+      isListedThreadLineage(thread.lineage) &&
+      isThreadWorking(thread)
+    )
+      count++;
   return count === 0 ? null : { type: "working", count };
 }
