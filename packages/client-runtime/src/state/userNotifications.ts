@@ -2,6 +2,7 @@ import type { EnvironmentId, MessageId } from "@t3tools/contracts/baseSchemas";
 import type { UserNotification } from "@t3tools/contracts/userNotification";
 
 import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
+import { isThreadWorking } from "./threadInbox.ts";
 import { requestThreadMessageJump } from "../threadMessageJump.ts";
 
 /** One Notifications row: a notification and the machine whose agent sent it. */
@@ -63,4 +64,37 @@ export function requestUserNotificationJump(row: UserNotificationRow): string {
     (row.notification.itemId ?? row.notification.id) as string as MessageId,
   );
   return threadKey;
+}
+
+/** The one line a project folder shows under its name in the group-by-project sidebar. */
+export type ProjectFolderStatusLine =
+  | { readonly type: "notification"; readonly row: UserNotificationRow }
+  | { readonly type: "working"; readonly count: number };
+
+/**
+ * What a project most needs the user to know: the newest thing an agent there asked or told
+ * them and they have not opened, else how many of its threads are working. `rows` are newest
+ * first, as `buildUserNotificationRows` returns them; `threads` are all the folder's threads.
+ */
+export function resolveProjectFolderStatusLine(input: {
+  readonly memberProjectRefs: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly projectId: string;
+  }>;
+  readonly rows: ReadonlyArray<UserNotificationRow>;
+  readonly threads: ReadonlyArray<Parameters<typeof isThreadWorking>[0]>;
+}): ProjectFolderStatusLine | null {
+  const row = input.rows.find(
+    (candidate) =>
+      candidate.unread &&
+      input.memberProjectRefs.some(
+        (ref) =>
+          ref.environmentId === candidate.environmentId &&
+          ref.projectId === candidate.notification.projectId,
+      ),
+  );
+  if (row !== undefined) return { type: "notification", row };
+  let count = 0;
+  for (const thread of input.threads) if (isThreadWorking(thread)) count++;
+  return count === 0 ? null : { type: "working", count };
 }

@@ -8,6 +8,7 @@ import {
   buildUserNotificationRows,
   countUnreadUserNotifications,
   requestUserNotificationJump,
+  resolveProjectFolderStatusLine,
 } from "./userNotifications.ts";
 
 const make = (id: string, createdAt: string, readAt?: string): UserNotification => ({
@@ -54,4 +55,47 @@ it("opens the row's thread at the message sent with the notification", () => {
   );
   const threadKey = requestUserNotificationJump(row!);
   expect(pendingThreadMessageJump(threadKey)).toBe("n");
+});
+
+it("a project folder shows its newest unread notification, else its working thread count", () => {
+  const rows = buildUserNotificationRows(
+    [
+      {
+        environmentId: mini,
+        notifications: [
+          make("old", "2026-12-31T09:00:00.000Z"),
+          make("new", "2026-12-31T11:00:00.000Z"),
+          make("read", "2026-12-31T12:00:00.000Z", "2026-12-31T12:30:00.000Z"),
+        ],
+      },
+    ],
+    { includeRead: true },
+  );
+  const working = {
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    hasActionableProposedPlan: false,
+    pendingSubagentRequest: null,
+    remoteWorking: true,
+    latestRun: null,
+    runtime: null,
+    interactionMode: "default",
+  } as const;
+  const idle = { ...working, remoteWorking: false };
+  const here = [{ environmentId: mini, projectId: "project" }];
+  expect(
+    resolveProjectFolderStatusLine({ memberProjectRefs: here, rows, threads: [working] }),
+  ).toMatchObject({ type: "notification", row: { notification: { id: "new" } } });
+  // The same project id on another machine is another project.
+  const elsewhere = [{ environmentId: pro, projectId: "project" }];
+  expect(
+    resolveProjectFolderStatusLine({
+      memberProjectRefs: elsewhere,
+      rows,
+      threads: [working, working, idle],
+    }),
+  ).toEqual({ type: "working", count: 2 });
+  expect(
+    resolveProjectFolderStatusLine({ memberProjectRefs: elsewhere, rows, threads: [idle] }),
+  ).toBeNull();
 });
