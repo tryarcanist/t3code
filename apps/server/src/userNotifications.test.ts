@@ -4,6 +4,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -63,6 +64,84 @@ it.layer(layer)("UserNotificationService", (it) => {
         (yield* notifications.list()).notifications.every((row) => row.readAt !== undefined),
         true,
       );
+
+      // A deleted thread takes its notifications out of the list.
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_threads
+          (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+           created_at, updated_at, deleted_at, payload_json)
+        VALUES (${threadId}, ${projectId}, 't', 'p', 'full-access', 'default',
+          '2026-12-31T00:00:00.000Z', '2026-12-31T00:00:00.000Z', '2026-12-31T01:00:00.000Z', '{}')
+      `;
+      assert.deepStrictEqual((yield* notifications.list()).notifications, []);
+    }),
+  );
+
+  it.effect("a link made by one reader reaches clients that are already subscribed", () =>
+    Effect.gen(function* () {
+      const notifications = yield* UserNotifications.UserNotificationService;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("thread-link");
+      const added = yield* notifications.add({
+        title: "Linked later",
+        threadId,
+        projectId: ProjectId.make("project-1"),
+      });
+      const subscribed = yield* Deferred.make<void>();
+      const linked = yield* notifications.subscribeList().pipe(
+        Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+        Stream.filter((result) =>
+          result.notifications.some((row) => row.id === added.id && row.itemId !== undefined),
+        ),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(subscribed);
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_turn_items
+          (turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json)
+        VALUES ('item-link', ${threadId}, 1, 'dynamic_tool', 'completed',
+          '2026-12-31T00:00:00.000Z',
+          ${JSON.stringify({ output: { sentMessage: "x", notificationId: added.id } })})
+      `;
+      // Another client reads the list; its read makes the link and must tell the first client.
+      yield* notifications.list();
+      assert.strictEqual(Option.isSome(yield* Fiber.join(linked)), true);
+    }),
+  );
+
+  it.effect("at the storage cap a new notification pushes out read rows, never unread ones", () =>
+    Effect.gen(function* () {
+      const notifications = yield* UserNotifications.UserNotificationService;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM user_notifications`;
+      // The oldest row is unread; every newer row is read. The test clock starts in 1970, so the
+      // stored rows are dated before it and the added row is the newest.
+      yield* sql`
+        INSERT INTO user_notifications
+          (notification_id, title, thread_id, project_id, created_at, read_at)
+        VALUES ('notification:unread-old', 'old', 'thread-cap', 'project-1',
+          '1969-01-01T00:00:00.000Z', NULL)
+      `;
+      yield* sql`
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 999)
+        INSERT INTO user_notifications
+          (notification_id, title, thread_id, project_id, created_at, read_at)
+        SELECT 'notification:read-' || i, 'read', 'thread-cap', 'project-1',
+          '1969-02-01T00:00:00.' || printf('%03d', i) || 'Z', '1969-03-01T00:00:00.000Z'
+        FROM n
+      `;
+      yield* notifications.add({
+        title: "new",
+        threadId: ThreadId.make("thread-cap"),
+        projectId: ProjectId.make("project-1"),
+      });
+      const [counts] = yield* sql<{ total: number; oldUnread: number }>`
+        SELECT count(*) AS total,
+          sum(notification_id = 'notification:unread-old') AS "oldUnread"
+        FROM user_notifications
+      `;
+      assert.deepStrictEqual({ ...counts }, { total: 1000, oldUnread: 1 });
     }),
   );
 });

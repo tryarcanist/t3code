@@ -26,7 +26,7 @@ import * as Stream from "effect/Stream";
 
 /** Read rows a client still lists under the unread ones. */
 const READ_HISTORY_LIMIT = 50;
-/** Stops a looping agent from filling the table; the oldest rows go first. */
+/** Stops a looping agent from filling the table; read rows go first, oldest first. */
 const MAX_STORED = 1_000;
 
 export class UserNotificationService extends Context.Service<
@@ -93,6 +93,11 @@ const make = Effect.gen(function* () {
   const notifyChanged = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
   const columns = sql`notification_id AS "id", title, thread_id AS "threadId",
     project_id AS "projectId", item_id AS "itemId", created_at AS "createdAt", read_at AS "readAt"`;
+  // A row for a deleted thread would open nothing, so reads leave it out.
+  const threadExists = sql`NOT EXISTS (
+    SELECT 1 FROM orchestration_v2_projection_threads thread
+    WHERE thread.thread_id = user_notifications.thread_id AND thread.deleted_at IS NOT NULL
+  )`;
 
   const scope = yield* Scope.Scope;
 
@@ -113,15 +118,12 @@ const make = Effect.gen(function* () {
       WHERE item_id IS NULL AND created_at > ${since}
       RETURNING item_id AS "itemId"
     `.pipe(Effect.orElseSucceed(() => []));
-    return linked.some((row) => row.itemId !== null);
+    // Whichever pass makes the link tells subscribers; a pass that links nothing stays silent.
+    if (linked.some((row) => row.itemId !== null)) yield* notifyChanged;
   });
   const linkItemsSoon = Effect.forEach(
     [1, 4, 25] as const,
-    (seconds) =>
-      Effect.sleep(Duration.seconds(seconds)).pipe(
-        Effect.andThen(linkItems()),
-        Effect.tap((linked) => (linked ? notifyChanged : Effect.void)),
-      ),
+    (seconds) => Effect.sleep(Duration.seconds(seconds)).pipe(Effect.andThen(linkItems())),
     { discard: true },
   );
 
@@ -129,10 +131,10 @@ const make = Effect.gen(function* () {
     yield* linkItems();
     const rows = yield* sql`
       SELECT * FROM (
-        SELECT ${columns} FROM user_notifications WHERE read_at IS NULL
+        SELECT ${columns} FROM user_notifications WHERE read_at IS NULL AND ${threadExists}
         UNION ALL
         SELECT * FROM (
-          SELECT ${columns} FROM user_notifications WHERE read_at IS NOT NULL
+          SELECT ${columns} FROM user_notifications WHERE read_at IS NOT NULL AND ${threadExists}
           ORDER BY created_at DESC LIMIT ${READ_HISTORY_LIMIT}
         )
       )
@@ -174,7 +176,7 @@ const make = Effect.gen(function* () {
             yield* sql`
               DELETE FROM user_notifications WHERE notification_id IN (
                 SELECT notification_id FROM user_notifications
-                ORDER BY created_at DESC LIMIT -1 OFFSET ${MAX_STORED}
+                ORDER BY read_at IS NULL DESC, created_at DESC LIMIT -1 OFFSET ${MAX_STORED}
               )
             `;
           }),
