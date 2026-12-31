@@ -57,6 +57,7 @@ import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapter
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
+import * as UserNotifications from "../../userNotifications.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
@@ -417,6 +418,26 @@ it.effect("captures send_to_user results for providers that drop MCP outputs", (
       undefined,
     );
 
+    // `notify` also lists the message in the user's Notifications, pointing at this thread.
+    const notified = yield* server
+      .callTool({
+        name: "send_to_user",
+        arguments: { message: draft, notify: "Checks passed" },
+      })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    expect(notified.isError).not.toBe(true);
+    const listed = (yield* (yield* UserNotifications.UserNotificationService).list()).notifications;
+    expect(listed).toMatchObject([{ title: "Checks passed", threadId }]);
+    expect(
+      yield* mcpSessions.takeToolResult(threadId, "send_to_user", {
+        message: draft,
+        notify: "Checks passed",
+      }),
+    ).toEqual({ sentMessage: draft, notificationId: listed[0]?.id });
+
     const invalid = yield* server
       .callTool({ name: "send_to_user", arguments: { message: "" } })
       .pipe(
@@ -433,6 +454,7 @@ it.effect("captures send_to_user results for providers that drop MCP outputs", (
       McpHttpServer.layerMessageToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(McpProviderSessions.layer),
+        Layer.provideMerge(UserNotifications.layer),
         Layer.provide(
           layerCoreSupport({ seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)] }),
         ),
