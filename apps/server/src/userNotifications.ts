@@ -173,6 +173,13 @@ const make = Effect.gen(function* () {
                 (notification_id, title, thread_id, project_id, created_at, read_at)
               VALUES (${id}, ${title}, ${threadId}, ${projectId}, ${createdAt}, NULL)
             `;
+            // Reads hide a deleted thread's rows; drop them here so they never take a slot.
+            yield* sql`
+              DELETE FROM user_notifications WHERE thread_id IN (
+                SELECT thread_id FROM orchestration_v2_projection_threads
+                WHERE deleted_at IS NOT NULL
+              )
+            `;
             yield* sql`
               DELETE FROM user_notifications WHERE notification_id IN (
                 SELECT notification_id FROM user_notifications

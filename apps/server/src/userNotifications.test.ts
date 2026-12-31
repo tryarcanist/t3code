@@ -74,6 +74,16 @@ it.layer(layer)("UserNotificationService", (it) => {
           '2026-12-31T00:00:00.000Z', '2026-12-31T00:00:00.000Z', '2026-12-31T01:00:00.000Z', '{}')
       `;
       assert.deepStrictEqual((yield* notifications.list()).notifications, []);
+      // The next notification drops them for good, so hidden rows never fill the table.
+      yield* notifications.add({
+        title: "Other thread",
+        threadId: ThreadId.make("thread-2"),
+        projectId,
+      });
+      const [stored] = yield* sql<{ total: number }>`
+        SELECT count(*) AS total FROM user_notifications WHERE thread_id = ${threadId}
+      `;
+      assert.strictEqual(stored?.total, 0);
     }),
   );
 
