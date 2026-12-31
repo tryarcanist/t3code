@@ -12,7 +12,7 @@ import {
 // A line an agent put in the user's Notifications list by passing `notify` to `send_to_user`.
 // The message itself stays in the thread; the row only points at it.
 
-export const USER_NOTIFICATION_TITLE_MAX_LENGTH = 80;
+const USER_NOTIFICATION_TITLE_MAX_LENGTH = 80;
 
 export const UserNotificationTitle = TrimmedNonEmptyString.check(
   Schema.isMaxLength(USER_NOTIFICATION_TITLE_MAX_LENGTH),

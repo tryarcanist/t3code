@@ -18,7 +18,7 @@ export interface UserNotificationRow {
 }
 
 /** Read rows the list shows under the unread ones until the user opens the history. */
-export const USER_NOTIFICATION_RECENT_READ_LIMIT = 3;
+const USER_NOTIFICATION_RECENT_READ_LIMIT = 3;
 
 /**
  * The rows of every connected machine as one list, newest first. Without `includeRead` it is
