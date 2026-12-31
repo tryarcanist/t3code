@@ -166,6 +166,13 @@ it.layer(layer)("UserNotificationService", (it) => {
         SELECT sum(thread_id = 'thread-gone') AS gone, sum(thread_id <> 'thread-gone') AS live
         FROM user_notifications
       `;
+      // Mark all read leaves the hidden rows unread, so they are still unread if the thread returns.
+      yield* notifications.markRead({});
+      const [hidden] = yield* sql<{ unread: number }>`
+        SELECT count(*) AS unread FROM user_notifications
+        WHERE thread_id = 'thread-gone' AND read_at IS NULL
+      `;
+      assert.strictEqual(hidden?.unread, (before?.gone ?? 0) - 1);
       assert.deepStrictEqual(
         { ...after },
         { gone: (before?.gone ?? 0) - 1, live: (before?.live ?? 0) + 1 },

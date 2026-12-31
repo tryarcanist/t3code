@@ -203,7 +203,7 @@ const make = Effect.gen(function* () {
     const rows = yield* (
       ids === undefined
         ? sql`UPDATE user_notifications SET read_at = ${readAt}
-              WHERE read_at IS NULL RETURNING notification_id`
+              WHERE read_at IS NULL AND ${threadExists} RETURNING notification_id`
         : sql`UPDATE user_notifications SET read_at = ${readAt}
               WHERE read_at IS NULL AND ${sql.in("notification_id", ids)}
               RETURNING notification_id`
