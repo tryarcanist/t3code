@@ -179,7 +179,8 @@ export class McpProviderSessions extends Context.Service<
       },
     ) => Effect.Effect<void>;
     // A reported output consumes only an exact (tool, input, output) match; input-only recovery
-    // consumes a match only when all matching candidates carry the same output.
+    // consumes a match only when all matching candidates carry the same output, apart from the
+    // notification each call listed.
     readonly takeToolResult: (
       threadId: ThreadId,
       toolName: string,
@@ -278,6 +279,12 @@ const matchingPageIndex = (kept: ReadonlyArray<KeptHtmlRender>, input: PageInput
   return matches.length === 1 ? matches[0]! : -1;
 };
 
+/** Each notified `send_to_user` call lists its own notification, which leaves its result the same. */
+const sharedOutputJson = ({ output, outputJson }: KeptToolResult) =>
+  output.notificationId === undefined
+    ? outputJson
+    : stableStringify({ ...output, notificationId: undefined });
+
 const matchingToolResultIndex = (
   kept: ReadonlyArray<KeptToolResult>,
   toolName: string,
@@ -299,10 +306,13 @@ const matchingToolResultIndex = (
   );
   if (matches.length === 0) return -1;
   if (matches.length === 1) return matches[0]!;
-  // Identical outputs (e.g. repeated send_to_user calls) are interchangeable; differing outputs
-  // (e.g. parallel identical-input delegate_task calls) stay unclaimed to avoid misattribution.
-  const firstOutput = kept[matches[0]!]!.outputJson;
-  return matches.every((index) => kept[index]!.outputJson === firstOutput) ? matches[0]! : -1;
+  // Identical outputs (e.g. repeated send_to_user calls) are interchangeable, so repeats are taken
+  // in publish order; differing outputs (e.g. parallel identical-input delegate_task calls) stay
+  // unclaimed to avoid misattribution.
+  const firstOutput = sharedOutputJson(kept[matches[0]!]!);
+  return matches.every((index) => sharedOutputJson(kept[index]!) === firstOutput)
+    ? matches[0]!
+    : -1;
 };
 
 /**
