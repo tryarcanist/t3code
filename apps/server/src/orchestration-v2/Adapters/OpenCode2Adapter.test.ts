@@ -4582,6 +4582,70 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
+  it.effect("only the sent message carries the notification a Code Mode script asked for", () =>
+    Effect.gen(function* () {
+      const mcp = yield* McpProviderSessions.McpProviderSessions;
+      yield* Effect.addFinalizer(() => mcp.clear(threadId));
+      const stored = (sentMessage: string, id: string) => ({
+        sentMessage,
+        notificationId: `notification:${id}`,
+      });
+      const silent = stored("Pick a color", "silent");
+      const returned = stored("Pick a size", "returned");
+      const twins = [stored("Still waiting", "twin-1"), stored("Still waiting", "twin-2")];
+      const scripts = [
+        { id: "call-silent", sent: [silent], result: "Done" },
+        {
+          id: "call-returned",
+          sent: [returned],
+          result: JSON.stringify({ ...returned, message: "Shown to the user." }),
+        },
+        { id: "call-twins", sent: twins, result: JSON.stringify(twins) },
+      ];
+      const sent = scripts.flatMap((script) => script.sent);
+      const inputOf = (message: string) => ({ message, notify: "Decision needed" });
+      yield* Effect.forEach(sent, (output) =>
+        mcp.recordToolResult(threadId, "send_to_user", inputOf(output.sentMessage), output),
+      );
+      const { harness, thread } = yield* openResumed([
+        ...promptSeq(),
+        execStart(),
+        ...scripts.flatMap((script) =>
+          toolOk(
+            script.id,
+            "execute",
+            { code: "<script>" },
+            [{ type: "text", text: script.result }],
+            {
+              toolCalls: script.sent.map(({ sentMessage }) => ({
+                tool: "t3-code-c26f2f1fb6fbbcc2.send_to_user",
+                status: "completed",
+                input: inputOf(sentMessage),
+              })),
+            },
+            true,
+          ),
+        ),
+        execOk(),
+      ]);
+      yield* thread.turn("hi");
+      const dyn = harness
+        .eventsOf("turn_item.updated")
+        .flatMap((e) => (e.turnItem.type === "dynamic_tool" ? [e.turnItem] : []));
+      assert.deepEqual(
+        dyn.filter((i) => i.toolName === "t3-code.send_to_user").map((i) => i.output),
+        sent,
+      );
+      // The server links a notification to an item whose stored payload holds its id.
+      assert.deepEqual(
+        sent.map(({ notificationId }) =>
+          dyn.filter((i) => JSON.stringify(i).includes(notificationId)).map((i) => i.toolName),
+        ),
+        sent.map(() => ["t3-code.send_to_user"]),
+      );
+    }),
+  );
+
   it.effect(
     "re-registers T3 MCP each turn, drops instructions on failure, and names servers within limits",
     () =>

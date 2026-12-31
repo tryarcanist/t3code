@@ -508,6 +508,13 @@ import {
   HomeWidgetListResult,
 } from "./homeWidget.ts";
 import {
+  UserNotificationError,
+  UserNotificationListInput,
+  UserNotificationListResult,
+  UserNotificationMarkReadInput,
+  UserNotificationMarkReadResult,
+} from "./userNotification.ts";
+import {
   SecretRequestAnswerInput,
   SecretRequestError,
   SecretStorePastedInput,
@@ -727,6 +734,8 @@ export const WS_METHODS = {
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
+  userNotificationsSubscribe: "userNotifications.subscribe",
+  userNotificationsMarkRead: "userNotifications.markRead",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
@@ -2736,6 +2745,19 @@ const WsHomeWidgetsSubscribeRpc = Rpc.make(WS_METHODS.homeWidgetsSubscribe, {
   stream: true,
 });
 
+const WsUserNotificationsSubscribeRpc = Rpc.make(WS_METHODS.userNotificationsSubscribe, {
+  payload: UserNotificationListInput,
+  success: UserNotificationListResult,
+  error: Schema.Union([UserNotificationError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsUserNotificationsMarkReadRpc = Rpc.make(WS_METHODS.userNotificationsMarkRead, {
+  payload: UserNotificationMarkReadInput,
+  success: UserNotificationMarkReadResult,
+  error: Schema.Union([UserNotificationError, EnvironmentAuthorizationError]),
+});
+
 const WsHomeWidgetsDeleteRpc = Rpc.make(WS_METHODS.homeWidgetsDelete, {
   payload: HomeWidgetDeleteInput,
   success: HomeWidgetDeleteResult,
@@ -2921,6 +2943,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,
+  WsUserNotificationsSubscribeRpc,
+  WsUserNotificationsMarkReadRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,

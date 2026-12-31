@@ -1,4 +1,5 @@
 import { mSource, msg } from "gt-i18n";
+import { notificationIdFromToolItem } from "@t3tools/shared/toolOutput";
 import type { M } from "gt-i18n";
 import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import type {
@@ -1304,7 +1305,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     const throughStart =
       range?.throughStart === true && !jumping && !fromGap && workAnchorId === undefined;
     const reachesTarget = (item: OrchestrationV2TurnItem) =>
-      item.id === throughEntryId || ("messageId" in item && item.messageId === throughEntryId);
+      item.id === throughEntryId ||
+      ("messageId" in item && item.messageId === throughEntryId) ||
+      // A Notifications row whose server has not linked its thread item yet jumps by its own id.
+      (item.type === "dynamic_tool" && notificationIdFromToolItem(item) === throughEntryId);
     if (current.status === "deleted" || Option.isNone(current.data)) return { _tag: "noop" };
     const alreadyLoaded =
       jumping && current.data.value.visibleTurnItems.some(({ item }) => reachesTarget(item));

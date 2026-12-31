@@ -260,11 +260,12 @@ describe("mobile connection storage", () => {
 
   it.effect("keeps SQLite authoritative when stale legacy preferences remain", () =>
     Effect.gen(function* () {
-      mocks.setPreferencesJson(JSON.stringify({ baseFontSize: 21 }), 30);
+      const stored = { baseFontSize: 21, threadListNotificationsExpanded: false };
+      mocks.setPreferencesJson(JSON.stringify(stored), 30);
       yield* setSecureItem("t3code.preferences", JSON.stringify({ baseFontSize: 19 }));
 
-      expect(yield* loadPreferences).toEqual({ baseFontSize: 21 });
-      expect(JSON.parse(mocks.getPreferencesJson() ?? "")).toEqual({ baseFontSize: 21 });
+      expect(yield* loadPreferences).toEqual(stored);
+      expect(JSON.parse(mocks.getPreferencesJson() ?? "")).toEqual(stored);
     }).pipe(Effect.provide(PreferencesLayer)),
   );
 });

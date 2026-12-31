@@ -1279,11 +1279,17 @@ describe("HTML renders in the timeline", () => {
       input: { message: sentMessage },
       ...(output === undefined ? {} : { output }),
     });
-    const entries = turn(send("completed", { structuredContent: { sentMessage }, content: [] }));
+    const entries = turn(
+      send("completed", {
+        structuredContent: { sentMessage, notificationId: "notification:1" },
+        content: [],
+      }),
+    );
     expect(entries.find((entry) => entry.kind === "sent-message")).toMatchObject({
       id: "render",
       runId,
       text: sentMessage,
+      notificationId: "notification:1",
     });
     expect(rowsFor(entries, false)).toEqual(["message", "turn-fold", "sent-message", "message"]);
     expect(turn(send("running")).some((entry) => entry.kind === "sent-message")).toBe(false);

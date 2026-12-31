@@ -29,6 +29,7 @@ import {
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
+  notificationIdFromToolItem,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import {
@@ -144,6 +145,8 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly text: string;
+      /** Set when the agent also listed this message in the user's Notifications. */
+      readonly notificationId?: string;
     }
   | {
       readonly id: string;
@@ -744,6 +747,8 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         ? sentMessageFromToolItem(item)
         : undefined;
     if (sentMessage !== undefined) {
+      const notificationId =
+        item.type === "dynamic_tool" ? notificationIdFromToolItem(item) : undefined;
       entries.push({
         id: item.id,
         kind: "sent-message",
@@ -751,6 +756,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         historyOrdinal: item.ordinal,
         runId: item.runId,
         text: sentMessage,
+        ...(notificationId === undefined ? {} : { notificationId }),
         ...attemptMetadata,
       });
       continue;

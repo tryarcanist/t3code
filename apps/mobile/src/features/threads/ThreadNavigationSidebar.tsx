@@ -64,6 +64,7 @@ import {
   type PendingNewTask,
 } from "../../state/use-pending-new-tasks";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
+import { hasUserNotificationsAtom } from "../../state/user-notifications";
 import { useWorkspaceState } from "../../state/workspace";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import {
@@ -93,6 +94,9 @@ import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thr
 import { usePendingTaskListActions } from "../home/usePendingTaskListActions";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useFabScroll } from "../home/FabScrollContext";
+import { NotificationsSection } from "../notifications/NotificationsSection";
+import { useOpenUserNotification } from "../notifications/useOpenUserNotification";
+import { useProjectFolderStatusLines } from "../notifications/useProjectFolderStatusLines";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColumn";
 import { useThreadRowLayout, useThreadSwipes } from "./thread-row-layout";
@@ -351,6 +355,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     collapsedKeys: collapsedProjectFolderKeys,
     selectedThreadKey,
   });
+  const folderStatusLineByKey = useProjectFolderStatusLines(folderScopeByKey, launchingThreads);
+  const openNotification = useOpenUserNotification(props.onOpenThread);
   const now = useThreadListNow(threads);
   const {
     providersByEnvironmentId,
@@ -467,9 +473,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           insets.bottom + FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize) - insets.bottom
       : 16,
   );
+  const hasNotifications = useAtomValue(hasUserNotificationsAtom);
+  // The list keeps the notifications above its empty message; a search hides them.
+  const listMounted =
+    Platform.OS === "ios" || listItems.length > 0 || (hasNotifications && !searching);
   const shelfAnchor = useThreadListShelfAnchor({
     listRef,
-    listMounted: Platform.OS === "ios" || listItems.length > 0,
+    listMounted,
     estimatedItemSize: 64,
     nativeTopInset: Platform.OS === "ios" ? barInset : 0,
     paddingBottom: Platform.OS === "ios" ? iosListPaddingBottom : androidListPaddingBottom,
@@ -547,6 +557,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     selectedThreadKeys,
     preferredFolderProjectKey,
     folderScopeByKey,
+    folderStatusLineByKey,
     projectByKey,
     projectIconFallbacksByKey,
     projectDisplayNameByKey,
@@ -751,6 +762,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         return renderThreadListProjectFolderRow({
           item,
           scopeByKey: folderScopeByKey,
+          statusLineByKey: folderStatusLineByKey,
+          onOpenNotification: openNotification,
           resolveNewThreadProject: (scope) =>
             resolveNewThreadProject(
               scope,
@@ -844,6 +857,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     !catalogState.isLoadingConnections &&
     !catalogState.hasReadyEnvironment &&
     !catalogState.hasConnectingEnvironment;
+  const notifications = searching ? null : (
+    <NotificationsSection
+      pane="sidebar"
+      projectByKey={projectByKey}
+      projectDisplayNameByKey={projectDisplayNameByKey}
+      onOpenThread={props.onOpenThread}
+    />
+  );
   const listEmpty = (
     <View>
       <Text
@@ -935,6 +956,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={notifications}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -966,7 +988,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           overflow: "hidden",
         }}
       >
-        {listItems.length === 0 ? (
+        {!listMounted ? (
           <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
@@ -999,6 +1021,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={notifications}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>

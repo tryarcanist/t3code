@@ -29,6 +29,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
 import * as Keybindings from "../keybindings.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
+import * as UserNotifications from "../userNotifications.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
@@ -209,6 +210,7 @@ const layerIdentityAndStores = Layer.mergeAll(
   EnvironmentThemeService.layer,
   Keybindings.layer,
   HomeWidgets.layer,
+  UserNotifications.layer,
   HostResources.layer,
   ProjectStore.layer,
   ProjectionStoreV2.layer,

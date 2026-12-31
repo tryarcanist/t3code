@@ -342,17 +342,35 @@ function stripSentMessageFromValue(value: unknown, seen: ReadonlySet<string>, de
   return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
 
-/** Remove a duplicate returned sentMessage from Code Mode text output while preserving other fields/images. */
-export function stripOpenCodeReturnedSentMessage(
+/** What a nested `send_to_user` call showed, as its own item's output. */
+export interface OpenCodeSentMessage {
+  readonly sentMessage: string;
+  readonly notificationId?: string;
+}
+
+/**
+ * Remove what the nested messages' own items carry from Code Mode text output: a duplicate returned
+ * sentMessage and every notification id, while preserving other fields/images.
+ */
+export function stripOpenCodeReturnedSentMessages(
   toolName: string,
   output: string | undefined,
-  seenSentMessages: ReadonlySet<string>,
+  sent: ReadonlyArray<OpenCodeSentMessage>,
 ): string | undefined {
-  if (output === undefined || seenSentMessages.size === 0) return output;
+  if (output === undefined || sent.length === 0) return output;
+  const seen = new Set(sent.map(({ sentMessage }) => sentMessage));
   const returned = sentMessageFromToolItem({ toolName, output });
-  if (returned === undefined || !seenSentMessages.has(returned)) return output;
-  const stripped = stripSentMessageFromJsonText(output, seenSentMessages);
-  return stripped.changed ? stripped.text : output;
+  let rest: string | undefined = output;
+  if (returned !== undefined && seen.has(returned)) {
+    const stripped = stripSentMessageFromJsonText(output, seen);
+    if (stripped.changed) rest = stripped.text;
+  }
+  // A notification opens the item whose payload holds its id, and a script can return the id in any
+  // shape, so it is removed from the text rather than from a known field.
+  for (const { notificationId } of sent) {
+    if (notificationId !== undefined) rest = rest?.replaceAll(notificationId, "");
+  }
+  return rest;
 }
 
 export function openCodeToolTurnItem(

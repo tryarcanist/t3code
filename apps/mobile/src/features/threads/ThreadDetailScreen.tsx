@@ -62,7 +62,11 @@ import {
   deriveContentSideInsets,
   type NativeLayoutMetrics,
 } from "../../lib/reserved-regions";
-import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import {
+  htmlRenderFromToolItem,
+  notificationIdFromToolItem,
+  sentMessageFromToolItem,
+} from "@t3tools/shared/toolOutput";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type {
@@ -1131,12 +1135,17 @@ function ThreadDetailBody(
         if (item.type === "user_message" || item.type === "assistant_message") {
           return item.messageId === jumpMessageId;
         }
+        const sourceId = String(jumpMessageId);
+        if (item.type !== "dynamic_tool") {
+          return item.type === "proposed_plan" && String(item.id) === sourceId;
+        }
+        if (item.status !== "completed") return false;
+        // A Notifications row knows only its own id, not the id of the message it was sent with.
+        if (notificationIdFromToolItem(item) === sourceId) return true;
         return (
-          String(item.id) === String(jumpMessageId) &&
-          (item.type === "proposed_plan" ||
-            (item.type === "dynamic_tool" &&
-              item.status === "completed" &&
-              htmlRenderFromToolItem(item) !== undefined))
+          String(item.id) === sourceId &&
+          (sentMessageFromToolItem(item) !== undefined ||
+            htmlRenderFromToolItem(item) !== undefined)
         );
       }),
     [jumpMessageId],

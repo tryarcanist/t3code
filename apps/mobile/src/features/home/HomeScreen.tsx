@@ -94,6 +94,7 @@ import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
 import { DEFAULT_THREAD_ROW_PERMISSIONS } from "../../state/thread-row-permissions";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
+import { hasUserNotificationsAtom } from "../../state/user-notifications";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { useThreadRowLayout, useThreadSwipes } from "../threads/thread-row-layout";
@@ -110,6 +111,9 @@ import {
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
+import { NotificationsSection } from "../notifications/NotificationsSection";
+import { useOpenUserNotification } from "../notifications/useOpenUserNotification";
+import { useProjectFolderStatusLines } from "../notifications/useProjectFolderStatusLines";
 import { isThreadListRowItem, type ThreadListRowItem } from "../threads/threadList";
 import {
   insertThreadListShelfSpacer,
@@ -223,11 +227,11 @@ const ANDROID_LIST_TOP_SPACER_HEIGHT = 16;
 function createListScrollAnchor() {
   let anchor: { readonly key: string; readonly viewOffset: number } | null = null;
   return {
-    record: (state: LegendListState | undefined) => {
+    record: (state: LegendListState | undefined, headerSize: number) => {
       const row = state?.data[state.start] as { readonly key: string } | undefined;
       if (!state || !row) return;
-      // Row positions exclude the list header (the spacer below); the scroll offset includes it.
-      const top = state.positionAtIndex(state.start) + ANDROID_LIST_TOP_SPACER_HEIGHT;
+      // Row positions exclude the list header; the scroll offset includes it.
+      const top = state.positionAtIndex(state.start) + headerSize;
       anchor = { key: row.key, viewOffset: top - state.scroll };
     },
     resolve: (rows: ReadonlyArray<{ readonly key: string }>): ListScrollTarget | undefined => {
@@ -353,6 +357,7 @@ export function HomeScreen(props: HomeScreenProps) {
   };
   const onFabScroll = useFabScroll();
   const listRef = useRef<LegendListRef>(null);
+  const listHeaderSizeRef = useRef(ANDROID_LIST_TOP_SPACER_HEIGHT);
   const searchMode = threadsTab?.searchMode;
   const restoredOffset = threadsTab?.scrollOffset;
   useSearchScrollRestoration(searchMode, () => {
@@ -383,7 +388,9 @@ export function HomeScreen(props: HomeScreenProps) {
         "threads",
         Math.max(0, event.nativeEvent.contentOffset.y + contentTopInset),
       );
-      if (Platform.OS === "android") scrollAnchor.record(listRef.current?.getState());
+      if (Platform.OS === "android") {
+        scrollAnchor.record(listRef.current?.getState(), listHeaderSizeRef.current);
+      }
     }
     clearTimeout(activationTimerRef.current);
     activationTimerRef.current = setTimeout(
@@ -507,6 +514,8 @@ export function HomeScreen(props: HomeScreenProps) {
     collapsedKeys: collapsedProjectFolderKeys,
     selectedThreadKey,
   });
+  const folderStatusLineByKey = useProjectFolderStatusLines(folderScopeByKey, props.threads);
+  const openNotification = useOpenUserNotification(props.onOpenThread);
   const now = useThreadListNow(props.threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
@@ -634,6 +643,23 @@ export function HomeScreen(props: HomeScreenProps) {
       (props.projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
         scopedProjectGroup !== null ||
         (threadListLayout.projectFolders?.length ?? 0) > 0));
+  const discovering = useAtomValue(
+    relayEnvironmentDiscovery.stateValueAtom,
+    (state) => !props.catalogState.hasConnections && state.refreshing,
+  );
+  const emptyState = deriveHomeEmptyState(
+    discovering ? { ...props.catalogState, isLoadingConnections: true } : props.catalogState,
+    props.projects.length,
+    m,
+  );
+  const hasNotifications = useAtomValue(hasUserNotificationsAtom);
+  // Every thread can be archived while a notification from one is still unread.
+  const showsList = hasAnyThreads || (hasNotifications && !emptyState.loading);
+  // A search hides the notifications, so it leaves nothing above the empty message.
+  const showsAndroidEmpty =
+    Platform.OS === "android" &&
+    threadListItems.length === 0 &&
+    (hasSearchQuery || !hasNotifications);
   const listPaddingBottom = Math.max(
     noticeClearance,
     Platform.OS === "ios"
@@ -642,7 +668,7 @@ export function HomeScreen(props: HomeScreenProps) {
         ? workspace.bottomClearance
         : Math.max(insets.bottom, 16, (fabTop ?? 0) + 12),
   );
-  const listMounted = hasAnyThreads && (Platform.OS !== "android" || threadListItems.length > 0);
+  const listMounted = showsList && !showsAndroidEmpty;
   // Android unmounts the list for an empty search. A remount measures rows afresh, so a pixel
   // offset drifts; anchor on the row that was at the top when returning to the unfiltered list.
   const [lastListMounted, setLastListMounted] = useState(listMounted);
@@ -780,6 +806,8 @@ export function HomeScreen(props: HomeScreenProps) {
       return renderThreadListProjectFolderRow({
         item,
         scopeByKey: folderScopeByKey,
+        statusLineByKey: folderStatusLineByKey,
+        onOpenNotification: openNotification,
         resolveNewThreadProject: (scope) =>
           resolveNewThreadProject(
             scope,
@@ -945,6 +973,7 @@ export function HomeScreen(props: HomeScreenProps) {
     selectedThreadKeys,
     preferredFolderProjectKey,
     folderScopeByKey,
+    folderStatusLineByKey,
     threadSearchMatchByKey,
     rowLayout,
     threadSwipes,
@@ -965,15 +994,6 @@ export function HomeScreen(props: HomeScreenProps) {
     props.selectedEnvironmentId === null
       ? null
       : (environmentLabelsById.get(props.selectedEnvironmentId) ?? "this environment");
-  const discovering = useAtomValue(
-    relayEnvironmentDiscovery.stateValueAtom,
-    (state) => !props.catalogState.hasConnections && state.refreshing,
-  );
-  const emptyState = deriveHomeEmptyState(
-    discovering ? { ...props.catalogState, isLoadingConnections: true } : props.catalogState,
-    props.projects.length,
-    m,
-  );
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}
@@ -999,7 +1019,7 @@ export function HomeScreen(props: HomeScreenProps) {
     />
   );
 
-  if (!hasAnyThreads) {
+  if (!showsList) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
@@ -1083,6 +1103,14 @@ export function HomeScreen(props: HomeScreenProps) {
           }
         />
       ) : null}
+      {hasSearchQuery ? null : (
+        <NotificationsSection
+          pane={sidebarSurface ? "sidebar" : "screen"}
+          projectByKey={projectByKey}
+          projectDisplayNameByKey={projectDisplayNameByKey}
+          onOpenThread={props.onOpenThread}
+        />
+      )}
     </>
   );
 
@@ -1125,7 +1153,7 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListItems.length === 0) {
+  if (showsAndroidEmpty) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">
@@ -1179,6 +1207,9 @@ export function HomeScreen(props: HomeScreenProps) {
                 recycleItems
                 extraData={extraData}
                 ListHeaderComponent={listHeader}
+                onMetricsChange={({ headerSize }) => {
+                  listHeaderSizeRef.current = headerSize;
+                }}
                 // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
                 ListHeaderComponentStyle={{ zIndex: 1 }}
                 ListFooterComponent={

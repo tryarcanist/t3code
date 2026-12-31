@@ -68,6 +68,8 @@ interface CompactToolOutput {
   guides?: Array<{ outcome: "started" | "running" | "failed" }>;
   checks?: Array<{ rerun: boolean }>;
   sentMessage?: string;
+  /** Set when `send_to_user` also listed its message in the user's Notifications. */
+  notificationId?: string;
   homeWidgetId?: string;
 }
 
@@ -215,6 +217,8 @@ export function compactDynamicToolOutput(
       data.sentMessage.length <= SEND_TO_USER_MAX_LENGTH
     ) {
       output.sentMessage = data.sentMessage;
+      const notificationId = boundedId(data.notificationId);
+      if (notificationId !== undefined) output.notificationId = notificationId;
     }
     // The wire carries this compact form, which clients compact again.
     const homeWidgetId = boundedId(
@@ -320,6 +324,17 @@ export function sentMessageFromToolItem(item: {
   }
   const output = compactDynamicToolOutput(item.output);
   return output?.isError ? undefined : output?.sentMessage;
+}
+
+/**
+ * The Notifications row `send_to_user` made for its message, when it was asked to notify. Only
+ * that tool's result carries the id, so the tool name needs no check.
+ */
+export function notificationIdFromToolItem(item: {
+  readonly output?: unknown;
+}): string | undefined {
+  const output = compactDynamicToolOutput(item.output);
+  return output?.isError ? undefined : output?.notificationId;
 }
 
 /** The thread-owned file `preview_recording_stop` stored for the agent. */

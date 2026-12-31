@@ -78,6 +78,10 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { createThreadRowProviderInstanceResolver } from "@t3tools/client-runtime/state/thread-provider-instance";
 import {
+  resolveProjectFolderStatusLine,
+  type ProjectFolderStatusLine,
+} from "@t3tools/client-runtime/state/userNotifications";
+import {
   MOBILE_DEFAULT_STORED_LAYOUT,
   resolveSidebarRowLayout,
   withoutSidebarRowItem,
@@ -170,6 +174,14 @@ import {
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { reviewPrompt } from "../appStore/reviewPrompt.ts";
+import {
+  notificationRenderers,
+  notificationRowContent,
+  type NotificationRows,
+  sameNotificationRow,
+  useNotificationItems,
+  userNotificationRowsAtom,
+} from "../notifications/NotificationsSection.tsx";
 import { HostPressurePill } from "./HostPressurePill.tsx";
 import * as Actions from "./threadListActions.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
@@ -224,7 +236,7 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 
 // Card and slim rows are different view trees; separate cell types let UIKit reuse a cell that
 // already holds the right one, so React updates it instead of rebuilding it mid-scroll.
-type Rows = {
+type Rows = NotificationRows & {
   shelfGap: null;
   chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
   group: Parameters<typeof ThreadGroupHeader>[0] & { readonly sidebarPane: boolean };
@@ -245,6 +257,7 @@ type Rows = {
     readonly collapsed: boolean;
     readonly hiddenCount: number;
     readonly dot: ProjectFolderDot | null;
+    readonly statusLine: ProjectFolderStatusLine | null;
     readonly newThreadProjectKey?: string;
     readonly sidebarPane: boolean;
     readonly onToggle: () => void;
@@ -280,6 +293,7 @@ const SHELF_PREFERENCE = {
 } as const;
 
 const chatRenderers: ListRenderers<Rows> = {
+  ...notificationRenderers,
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
   group: ({ item }) => <ThreadGroupHeader {...item.data} />,
@@ -372,6 +386,8 @@ function measureChatRows(
   const renderers: ListRenderers<Rows> = {
     ...chatRenderers,
     chips: measured("chips"),
+    notificationsHeader: measured("notificationsHeader"),
+    notification: measured("notification"),
     group: measured("group"),
     thread: measured("thread"),
     threadGroup: measured("threadGroup"),
@@ -404,7 +420,17 @@ function threadRowCellType(
   return item.variant === "slim" ? "threadSlim" : "thread";
 }
 
+function sameStatusLine(
+  left: ProjectFolderStatusLine | null,
+  right: ProjectFolderStatusLine | null,
+): boolean {
+  if (left === null || right === null) return left === right;
+  if (left.type === "working") return right.type === "working" && left.count === right.count;
+  return right.type === "notification" && sameNotificationRow(left.row, right.row);
+}
+
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
+  ...notificationRowContent,
   shelfGap: () => true,
   chips: (left, right) => left.key === right.key,
   group: (left, right) =>
@@ -436,6 +462,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.collapsed === right.data.collapsed &&
     left.data.hiddenCount === right.data.hiddenCount &&
     left.data.dot === right.data.dot &&
+    sameStatusLine(left.data.statusLine, right.data.statusLine) &&
     left.data.newThreadProjectKey === right.data.newThreadProjectKey &&
     left.data.sidebarPane === right.data.sidebarPane,
   projectFolderMore: (left, right) =>
@@ -827,6 +854,12 @@ function ChatsContent() {
     () => homeProjectDisplayNamesByKey(projects, projectScopes),
     [projects, projectScopes],
   );
+  const notificationItems = useNotificationItems({
+    searching,
+    projectNameByKey: projectDisplayNameByKey,
+    projectByKey,
+    sidebarPane: inSidebar,
+  });
   const connectedEnvironmentIds = useMemo(
     () =>
       new Set(
@@ -935,6 +968,29 @@ function ChatsContent() {
     preferences.threadListCollapsedProjectFolders,
     showAllFolderKeys,
   ]);
+  const notificationRows = useAtomValueWhileVisible(userNotificationRowsAtom, focused);
+  const folderStatusLineByKey = useMemo(() => {
+    const threadsByProject = new Map<string, EnvironmentThreadShell[]>();
+    for (const thread of folderScopeByKey.size === 0 ? [] : threads) {
+      if (thread.archivedAt !== null) continue;
+      const projectKey = `${thread.environmentId}:${thread.projectId}`;
+      const projectThreads = threadsByProject.get(projectKey);
+      if (projectThreads === undefined) threadsByProject.set(projectKey, [thread]);
+      else projectThreads.push(thread);
+    }
+    return new Map(
+      [...folderScopeByKey].map(([folderKey, scope]) => [
+        folderKey,
+        resolveProjectFolderStatusLine({
+          memberProjectRefs: scope.projectRefs,
+          rows: notificationRows,
+          threads: scope.projectRefs.flatMap(
+            (ref) => threadsByProject.get(`${ref.environmentId}:${ref.projectId}`) ?? [],
+          ),
+        }),
+      ]),
+    );
+  }, [folderScopeByKey, notificationRows, threads]);
   // A thread can stop working when the threads change, or when its exit grace expires.
   const inboxVersion = useSyncExternalStoreWhileVisible(
     threadListInboxReturns.subscribe,
@@ -1508,6 +1564,9 @@ function ChatsContent() {
       (projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
         projectScope !== null ||
         (layout.projectFolders?.length ?? 0) > 0));
+  const emptyState = deriveHomeEmptyState(workspaceState, projects.length, m);
+  // Every thread can be archived while a notification from one is still unread.
+  const showsList = hasAnyThreads || (notificationItems.length > 0 && !emptyState.loading);
   const preferredFolderProjectRef = useMemo(() => {
     if (selectedThreadKey === null) return null;
     const thread = threads.find(
@@ -1523,7 +1582,7 @@ function ChatsContent() {
   // hands rows known at mount to the list in the commit that mounts it; the list applies them in
   // a microtask, so they draw in the same frame instead of a scheduler turn later.
   useLayoutEffect(() => {
-    if (!focused || !hasAnyThreads) return;
+    if (!focused || !showsList) return;
     // Android keeps Environment/Project filters in the header's funnel menu like apps/mobile.
     const shownChips = Platform.OS === "android" ? [] : rowChips;
     const chips =
@@ -1609,6 +1668,7 @@ function ChatsContent() {
             collapsed: entry.collapsed,
             hiddenCount: entry.hiddenCount,
             dot: entry.dot,
+            statusLine: folderStatusLineByKey.get(entry.folderKey) ?? null,
             sidebarPane: inSidebar,
             onToggle: () => toggleProjectFolder(entry.folderKey),
             ...(targetProject
@@ -1667,7 +1727,7 @@ function ChatsContent() {
         },
       });
     }
-    const next: ListItem<Rows>[] = [...chips, ...listRows];
+    const next: ListItem<Rows>[] = [...chips, ...notificationItems, ...listRows];
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
       if (firstShelf >= 0) {
@@ -1698,7 +1758,8 @@ function ChatsContent() {
     submit();
   }, [
     focused,
-    hasAnyThreads,
+    showsList,
+    notificationItems,
     environmentCount,
     rowChipsKey,
     rowChips,
@@ -1715,6 +1776,7 @@ function ChatsContent() {
     snoozeEnvironmentIds,
     flatSidebarEnabled,
     folderScopeByKey,
+    folderStatusLineByKey,
     preferredFolderProjectRef,
     toggleProjectFolder,
     toggleThreadGroup,
@@ -1747,7 +1809,6 @@ function ChatsContent() {
     openAppLink({ kind: "settings", screen: { name: "Environments" } });
   const openAddEnvironment = () =>
     openAppLink({ kind: "settings", screen: { name: "AddEnvironment" } });
-  const emptyState = deriveHomeEmptyState(workspaceState, projects.length, m);
 
   useHardwareKeyboardCommand(THREAD_JUMP_KEYBINDING_COMMANDS, (command) => {
     if (deletingSelection) return false;
@@ -1950,7 +2011,7 @@ function ChatsContent() {
           : {})}
         railCompose
       />
-      {hasAnyThreads ? (
+      {showsList ? (
         chatsList
       ) : (
         <HomeEmptyState

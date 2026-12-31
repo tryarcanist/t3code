@@ -104,6 +104,7 @@ import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   compactDynamicToolOutput,
   homeWidgetIdFromToolItem,
+  notificationIdFromToolItem,
   htmlRenderFromToolItem,
   sentMessageFromToolItem,
   mcpAppFromToolItem,
@@ -234,6 +235,8 @@ type RawThreadFeedEntry = (
       /** Citations name the tool item, as sent messages have no message id. */
       readonly itemId: TurnItemId;
       readonly text: string;
+      /** Set when the agent also listed this message in the user's Notifications. */
+      readonly notificationId?: string;
     }
   | {
       readonly type: "mcp-app";
@@ -1478,11 +1481,14 @@ export function threadFeedEntryMatchesSource(
     readonly type: string;
     readonly id: string;
     readonly itemId?: string;
+    readonly notificationId?: string;
     readonly activities?: ReadonlyArray<ThreadFeedActivity>;
   },
   sourceId: string,
 ): boolean {
   if (entry.type === "message") return entry.id === sourceId;
+  // A Notifications row knows only its own id, so it opens the message it was sent with by that.
+  if (entry.type === "sent-message" && entry.notificationId === sourceId) return true;
   if (entry.type === "sent-message" || entry.type === "html-render")
     return entry.itemId === sourceId;
   if (entry.type !== "activity-group") return false;
@@ -3765,6 +3771,8 @@ export function buildThreadFeed(
         ? sentMessageFromToolItem(item)
         : undefined;
     if (sentMessage !== undefined) {
+      const notificationId =
+        item.type === "dynamic_tool" ? notificationIdFromToolItem(item) : undefined;
       const entry: RawThreadFeedEntry = {
         type: "sent-message",
         id: `sent-message:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
@@ -3773,6 +3781,7 @@ export function buildThreadFeed(
         runId: item.runId,
         itemId: item.id,
         text: sentMessage,
+        ...(notificationId === undefined ? {} : { notificationId }),
       };
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
       entries.push(entry);

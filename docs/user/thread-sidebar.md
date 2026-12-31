@@ -78,6 +78,8 @@ Mobile cannot drag threads or add several selected threads to a group; use web o
 
 Enable **Settings → General → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project first.
 
+A line under a folder's name shows the project's newest unread [notification](#notifications), or how many of its threads are working when there is none. Click or tap the notification to open its thread at that message and mark it read.
+
 On web and desktop, set **Settings → General → Project order** to **Manual**, then drag a project heading onto another heading to move the folder and its threads. Pinned projects stay above unpinned projects.
 
 ## Settle, snooze, and archive
@@ -116,6 +118,15 @@ An agent can also designate a PR for review when it launches a dedicated thread.
 
 - **Command palette** (`Cmd/Ctrl+K`): Searches threads across connected environments by title, branch, PR, project, and message contents (use `"exact phrase"` for exact matches). On mobile, use the thread list search (or `Cmd+K` on iPad with a keyboard).
 - **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy link** in the thread menu (or **Copy thread** on mobile) to force a thread link, or **Copy other → Thread ID** for scripts and the `t3` CLI.
+
+## Notifications
+
+**Notifications** lists the messages agents want you to see while you are away from their threads, such as a result you asked for or a decision they need. It covers every connected environment. On web and desktop it is at the bottom of the sidebar, and it shows once you have a notification.
+
+- **Get one**: An agent posts to the list with its `send_to_user` tool and a short `notify` title. You can ask for it: "Notify me when the migration is done."
+- **Open the message**: Click or tap a notification. Its thread opens at that message, and the notification is marked read.
+- **See older ones**: The list shows unread notifications and the last few you read. The clock button shows or hides the rest.
+- **Mark all read**: Use the check button beside **Notifications**. On web and desktop, the command palette also has **Mark all notifications read**.
 
 ## Usage limits, subagents, and thread details
 

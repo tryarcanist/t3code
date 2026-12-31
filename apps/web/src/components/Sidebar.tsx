@@ -122,6 +122,7 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
+import { SidebarNotifications } from "./sidebar/SidebarNotifications";
 import {
   pickableProjectGroups,
   projectDisplayNamesByKey,
@@ -4420,6 +4421,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onDropProject={dropProject}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
+                              onOpenThread={navigateToThread}
                               onContextMenu={handleProjectFolderContextMenu}
                             />,
                           );
@@ -4616,6 +4618,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      <SidebarNotifications
+        projectDisplayNameByKey={projectDisplayNameByKey}
+        environmentLabelById={flatModeEnabled ? EMPTY_ENVIRONMENT_LABELS : environmentLabelById}
+        onOpenThread={navigateToThread}
+      />
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

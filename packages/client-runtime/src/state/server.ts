@@ -1831,6 +1831,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:home-widgets:live",
       tag: WS_METHODS.homeWidgetsSubscribe,
     }),
+    userNotificationsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:user-notifications:live",
+      tag: WS_METHODS.userNotificationsSubscribe,
+    }),
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads
     // allow the server to reuse a recent superset scan; explicit Refresh forces a fresh scan.
@@ -2236,6 +2240,12 @@ export function createServerEnvironmentAtoms<R, E>(
     applyHomeWidgetEdits: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:home-widget:apply-edits",
       tag: WS_METHODS.homeWidgetsApplyEdits,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    markUserNotificationsRead: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:user-notifications:mark-read",
+      tag: WS_METHODS.userNotificationsMarkRead,
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),

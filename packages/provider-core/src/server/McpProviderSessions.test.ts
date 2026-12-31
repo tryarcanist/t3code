@@ -202,6 +202,23 @@ describe("McpProviderSessions tool results", () => {
           { sentMessage: "Same" },
         );
 
+        // Repeated notified messages differ only by their Notifications row: publish order.
+        const notified = { message: "Same", notify: "Decision needed" };
+        const rows = ["notification:first", "notification:second"].map((notificationId) => ({
+          sentMessage: "Same",
+          notificationId,
+        }));
+        yield* Effect.forEach(rows, (row) =>
+          sessions.recordToolResult(threadId, "send_to_user", notified, row),
+        );
+        assert.deepEqual(
+          [
+            yield* sessions.takeToolResult(threadId, "send_to_user", notified),
+            yield* sessions.takeToolResult(threadId, "send_to_user", notified),
+          ],
+          rows,
+        );
+
         // Identical inputs with differing outputs stay unclaimed on input-only lookup.
         yield* sessions.recordToolResult(
           threadId,

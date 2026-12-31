@@ -90,6 +90,7 @@ import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
 import {
   htmlRenderFromToolItem,
   SEND_TO_USER_TOOL_NAME,
+  notificationIdFromToolItem,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import { compareSemverVersions } from "@t3tools/shared/semver";
@@ -133,7 +134,8 @@ import {
   openCodeCodeModeSentMessages,
   openCodeCommandFailed,
   openCodeToolTurnItem,
-  stripOpenCodeReturnedSentMessage,
+  type OpenCodeSentMessage,
+  stripOpenCodeReturnedSentMessages,
 } from "../toolItems.ts";
 
 const NativeGoal = Schema.NullOr(
@@ -238,7 +240,7 @@ interface ActiveTurn {
   steerReconciliation: Fiber.Fiber<void> | undefined;
   // Reconnects replay finished tools, so each nested html_render / send_to_user takes its record only once.
   readonly takenPages: Set<string>;
-  readonly takenSentMessages: Map<string, string | null>;
+  readonly takenSentMessages: Map<string, OpenCodeSentMessage | null>;
   heldEnd: (TurnTerminal & { readonly marker?: ExecutionMarker }) | undefined;
   awaitingStart: boolean;
   /** Prefixes tool IDs, which some models repeat in other turns, threads and subagents. */
@@ -1747,9 +1749,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const nestedSentMessages: Array<{
         readonly index: number;
         readonly messageId: string;
-        readonly sentMessage: string;
+        readonly output: OpenCodeSentMessage;
       }> = [];
-      const seenSentMessages = new Set<string>();
       if (mcpServerName !== undefined) {
         for (const { index, input } of openCodeCodeModeSentMessages(
           result?.metadata,
@@ -1758,10 +1759,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           const messageId = `${nativeId}:${SEND_TO_USER_TOOL_NAME}:${index}`;
           const existing = turn.takenSentMessages.get(messageId);
           if (existing !== undefined) {
-            if (existing !== null) {
-              seenSentMessages.add(existing);
-              nestedSentMessages.push({ index, messageId, sentMessage: existing });
-            }
+            if (existing !== null) nestedSentMessages.push({ index, messageId, output: existing });
             continue;
           }
           const recovered = yield* mcpSessions.takeToolResult(
@@ -1769,19 +1767,19 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             SEND_TO_USER_TOOL_NAME,
             input,
           );
-          const sentMessage = sentMessageFromToolItem({
-            toolName: SEND_TO_USER_TOOL_NAME,
-            output: recovered,
-          });
-          turn.takenSentMessages.set(messageId, sentMessage ?? null);
-          if (sentMessage !== undefined) {
-            seenSentMessages.add(sentMessage);
-            nestedSentMessages.push({ index, messageId, sentMessage });
-          }
+          const sent = { toolName: SEND_TO_USER_TOOL_NAME, output: recovered };
+          const sentMessage = sentMessageFromToolItem(sent);
+          const notificationId = notificationIdFromToolItem(sent);
+          const output =
+            sentMessage === undefined
+              ? null
+              : { sentMessage, ...(notificationId === undefined ? {} : { notificationId }) };
+          turn.takenSentMessages.set(messageId, output);
+          if (output !== null) nestedSentMessages.push({ index, messageId, output });
         }
       }
-      // Strip only a duplicate returned sentMessage so images and other fields stay on the wrapper
-      // while nested send_to_user calls emit in their original call order.
+      // Strip only what the nested send_to_user items carry so images and other fields stay on the
+      // wrapper while those calls emit in their original call order.
       const turnItem = openCodeToolTurnItem(
         {
           ...itemBase(state, turn, nativeId, settled, startedAt, completedAt, updatedAt),
@@ -1792,7 +1790,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         {
           name: tool.name,
           input: tool.input,
-          output: stripOpenCodeReturnedSentMessage(tool.name, result?.output, seenSentMessages),
+          output: stripOpenCodeReturnedSentMessages(
+            tool.name,
+            result?.output,
+            nestedSentMessages.map(({ output }) => output),
+          ),
           files: result?.files,
           completedMetadata:
             status === "completed" || result?.nativeTaskId !== undefined
@@ -1811,13 +1813,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         readonly id: string;
         readonly toolName: string;
         readonly input: Record<string, unknown>;
-        readonly output: Record<string, unknown>;
-      }> = nestedSentMessages.map(({ index, messageId, sentMessage }) => ({
+        readonly output: unknown;
+      }> = nestedSentMessages.map(({ index, messageId, output }) => ({
         index,
         id: messageId,
         toolName: `t3-code.${SEND_TO_USER_TOOL_NAME}`,
-        input: { message: sentMessage },
-        output: { sentMessage },
+        input: { message: output.sentMessage },
+        output,
       }));
       for (const { index, input } of pages) {
         const pageId = `${nativeId}:${HTML_RENDER_TOOL_NAME}:${index}`;
