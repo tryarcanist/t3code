@@ -211,7 +211,9 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => fail("Could not mark notifications read.", cause)),
       Effect.uninterruptible,
     );
-    if (rows.length > 0) yield* notifyChanged;
+    // Mark all also re-sends the list: a client may still show a row whose thread was deleted
+    // since its last read, and that row is skipped above.
+    if (rows.length > 0 || ids === undefined) yield* notifyChanged;
     return { marked: rows.length };
   });
 

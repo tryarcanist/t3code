@@ -173,6 +173,17 @@ it.layer(layer)("UserNotificationService", (it) => {
         WHERE thread_id = 'thread-gone' AND read_at IS NULL
       `;
       assert.strictEqual(hidden?.unread, (before?.gone ?? 0) - 1);
+      // A second mark all changes no row, yet subscribers still get the current list.
+      const listening = yield* Deferred.make<void>();
+      const resent = yield* notifications.subscribeList().pipe(
+        Stream.tap(() => Deferred.succeed(listening, undefined)),
+        Stream.take(2),
+        Stream.runCount,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(listening);
+      assert.deepStrictEqual(yield* notifications.markRead({}), { marked: 0 });
+      assert.strictEqual(yield* Fiber.join(resent), 2);
       assert.deepStrictEqual(
         { ...after },
         { gone: (before?.gone ?? 0) - 1, live: (before?.live ?? 0) + 1 },
