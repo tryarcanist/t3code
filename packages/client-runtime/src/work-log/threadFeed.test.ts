@@ -166,6 +166,21 @@ it("finds text an agent sent with send_to_user by its item id", () => {
   expect(feed.some((entry) => threadFeedEntryMatchesSource(entry, item.id))).toBe(true);
 });
 
+it("finds the message a Notifications row points at by the notification's id", () => {
+  const item: OrchestrationV2TurnItem = {
+    ...base("sent-notice", "2026-08-29T00:00:00.000Z", 1),
+    type: "dynamic_tool",
+    toolName: "mcp__t3-code__send_to_user",
+    input: {},
+    output: { sentMessage: "Flight leaves late", notificationId: "notification:abc" },
+  };
+  const feed = buildThreadFeed([projected(item, 0)]);
+  expect(feed.some((entry) => threadFeedEntryMatchesSource(entry, "notification:abc"))).toBe(true);
+  expect(feed.some((entry) => threadFeedEntryMatchesSource(entry, "notification:other"))).toBe(
+    false,
+  );
+});
+
 it("finds a cited HTML preview by its tool item id", () => {
   const item: OrchestrationV2TurnItem = {
     ...base("chart", "2026-08-29T00:00:00.000Z", 1),

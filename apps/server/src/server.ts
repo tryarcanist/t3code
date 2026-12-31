@@ -152,6 +152,7 @@ import * as GitManager from "./git/GitManager.ts";
 import * as ClientSettings from "./clientSettings.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
+import * as UserNotifications from "./userNotifications.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
@@ -915,7 +916,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(SecretResolver.layer),
   // Above the settings it writes when a theme is applied.
   Layer.provideMerge(
-    Layer.mergeAll(ClientSettings.layer, EnvironmentTheme.layer, HomeWidgets.layer),
+    Layer.mergeAll(
+      ClientSettings.layer,
+      EnvironmentTheme.layer,
+      HomeWidgets.layer,
+      UserNotifications.layer,
+    ),
   ),
   Layer.provideMerge(layerServerSettings),
   Layer.provideMerge(layerSourceControlProviderRegistry),

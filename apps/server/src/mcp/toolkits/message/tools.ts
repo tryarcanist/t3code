@@ -1,11 +1,13 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { SEND_TO_USER_MAX_LENGTH, SEND_TO_USER_TOOL_NAME } from "@t3tools/shared/toolOutput";
+import { UserNotificationTitle } from "@t3tools/contracts/userNotification";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as UserNotifications from "../../../userNotifications.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 // Claude 5.1+ returns text written before a tool call only as a short summary; tool input arrives intact.
@@ -18,16 +20,22 @@ const SendToUserTool = Tool.make(SEND_TO_USER_TOOL_NAME, {
       Schema.isMinLength(1),
       Schema.isMaxLength(SEND_TO_USER_MAX_LENGTH),
     ).annotate({ description: "Markdown, shown verbatim." }),
+    notify: Schema.optionalKey(UserNotificationTitle).annotate({
+      description:
+        "Also list the message in the user's Notifications under this short title. Only for what they must see while away from this thread: a decision you need, or a result they asked for.",
+    }),
   }),
   success: Schema.Struct({
     sentMessage: Schema.String,
     message: Schema.String,
+    notificationId: Schema.optionalKey(Schema.String),
   }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies: [
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
+    UserNotifications.UserNotificationService,
   ],
 })
   .annotate(Tool.Title, "Send a message to the user")
