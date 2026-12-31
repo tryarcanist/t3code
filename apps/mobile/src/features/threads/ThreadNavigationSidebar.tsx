@@ -93,6 +93,7 @@ import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thr
 import { usePendingTaskListActions } from "../home/usePendingTaskListActions";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useFabScroll } from "../home/FabScrollContext";
+import { NotificationsSection } from "../notifications/NotificationsSection";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColumn";
 import { useThreadRowLayout, useThreadSwipes } from "./thread-row-layout";
@@ -844,6 +845,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     !catalogState.isLoadingConnections &&
     !catalogState.hasReadyEnvironment &&
     !catalogState.hasConnectingEnvironment;
+  const notifications = searching ? null : (
+    <NotificationsSection
+      pane="sidebar"
+      projectByKey={projectByKey}
+      projectDisplayNameByKey={projectDisplayNameByKey}
+      onOpenThread={props.onOpenThread}
+    />
+  );
   const listEmpty = (
     <View>
       <Text
@@ -935,6 +944,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={notifications}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -999,6 +1009,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={notifications}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>

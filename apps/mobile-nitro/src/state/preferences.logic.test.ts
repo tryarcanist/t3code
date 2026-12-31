@@ -136,6 +136,7 @@ describe("decodePreferences", () => {
       threadListToggledGroups: ["group-1", "settled:group-2"],
       threadListSnoozedShelfExpanded: true,
       threadListSettledShelfExpanded: false,
+      threadListNotificationsExpanded: false,
       connectOnboardingOptOutAccounts: ["user_1"],
       workflowQuestionKind: "approval",
       hostPressureDismissals: [

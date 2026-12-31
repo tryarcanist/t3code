@@ -87,6 +87,7 @@ import IconGitBranch from "@tabler/icons-react-native/IconGitBranch";
 import IconGitMerge from "@tabler/icons-react-native/IconGitMerge";
 import IconGitPullRequest from "@tabler/icons-react-native/IconGitPullRequest";
 import IconHammer from "@tabler/icons-react-native/IconHammer";
+import IconHistory from "@tabler/icons-react-native/IconHistory";
 import IconHome from "@tabler/icons-react-native/IconHome";
 import IconInfoCircle from "@tabler/icons-react-native/IconInfoCircle";
 import IconKey from "@tabler/icons-react-native/IconKey";
@@ -216,6 +217,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   alarm: IconAlarm,
   "alarm.fill": IconAlarmFilled,
   clock: IconClock,
+  "clock.arrow.circlepath": IconHistory,
   timer: IconClock,
   "face.smiling": IconMoodPlus,
   tag: IconTag,

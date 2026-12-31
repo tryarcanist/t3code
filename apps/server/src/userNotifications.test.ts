@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 
 import * as Sqlite from "./persistence/Sqlite.ts";
@@ -44,6 +45,18 @@ it.layer(layer)("UserNotificationService", (it) => {
       const last = seen.at(-1) ?? [];
       assert.strictEqual(last.find((row) => row.id === first.id)?.readAt !== undefined, true);
       assert.strictEqual(last.find((row) => row.id === second.id)?.readAt, undefined);
+
+      // Once the thread stores the tool call whose result names a row, the row points at it.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_turn_items
+          (turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json)
+        VALUES ('item-1', ${threadId}, 1, 'dynamic_tool', 'completed', '2026-12-31T00:00:00.000Z',
+          ${JSON.stringify({ output: { sentMessage: "x", notificationId: second.id } })})
+      `;
+      const linked = (yield* notifications.list()).notifications;
+      assert.strictEqual(linked.find((row) => row.id === second.id)?.itemId, "item-1");
+      assert.strictEqual(linked.find((row) => row.id === first.id)?.itemId, undefined);
 
       assert.deepStrictEqual(yield* notifications.markRead({}), { marked: 1 });
       assert.strictEqual(

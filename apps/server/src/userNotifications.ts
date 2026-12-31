@@ -1,4 +1,9 @@
-import { UserNotificationId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  UserNotificationId,
+  type ProjectId,
+  type ThreadId,
+  type TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   UserNotification,
   UserNotificationError,
@@ -10,10 +15,12 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -43,6 +50,7 @@ const Row = Schema.Struct({
   title: Schema.String,
   threadId: Schema.String,
   projectId: Schema.String,
+  itemId: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   readAt: Schema.NullOr(Schema.String),
 });
@@ -53,6 +61,7 @@ const toNotification = (row: typeof Row.Type): UserNotification => ({
   title: row.title,
   threadId: row.threadId as ThreadId,
   projectId: row.projectId as ProjectId,
+  ...(row.itemId === null ? {} : { itemId: row.itemId as TurnItemId }),
   createdAt: row.createdAt,
   ...(row.readAt === null ? {} : { readAt: row.readAt }),
 });
@@ -70,6 +79,7 @@ const make = Effect.gen(function* () {
       title TEXT NOT NULL,
       thread_id TEXT NOT NULL,
       project_id TEXT NOT NULL,
+      item_id TEXT,
       created_at TEXT NOT NULL,
       read_at TEXT
     )
@@ -82,9 +92,41 @@ const make = Effect.gen(function* () {
   const changes = yield* PubSub.sliding<void>(1);
   const notifyChanged = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
   const columns = sql`notification_id AS "id", title, thread_id AS "threadId",
-    project_id AS "projectId", created_at AS "createdAt", read_at AS "readAt"`;
+    project_id AS "projectId", item_id AS "itemId", created_at AS "createdAt", read_at AS "readAt"`;
+
+  const scope = yield* Scope.Scope;
+
+  // The tool call that made a row is stored only after the tool returns, so the row learns its
+  // thread item afterwards. Clients open the thread at that item. The result carries the row's
+  // id, which is how the call is found. Old rows that never matched are left alone.
+  const linkItems = Effect.fn("UserNotificationService.linkItems")(function* () {
+    const since = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: 1 }));
+    const linked = yield* sql`
+      UPDATE user_notifications
+      SET item_id = (
+        SELECT item.turn_item_id FROM orchestration_v2_projection_turn_items item
+        WHERE item.thread_id = user_notifications.thread_id
+          AND item.type = 'dynamic_tool'
+          AND instr(item.payload_json, user_notifications.notification_id) > 0
+        LIMIT 1
+      )
+      WHERE item_id IS NULL AND created_at > ${since}
+      RETURNING item_id AS "itemId"
+    `.pipe(Effect.orElseSucceed(() => []));
+    return linked.some((row) => row.itemId !== null);
+  });
+  const linkItemsSoon = Effect.forEach(
+    [1, 4, 25] as const,
+    (seconds) =>
+      Effect.sleep(Duration.seconds(seconds)).pipe(
+        Effect.andThen(linkItems()),
+        Effect.tap((linked) => (linked ? notifyChanged : Effect.void)),
+      ),
+    { discard: true },
+  );
 
   const list = Effect.fn("UserNotificationService.list")(function* () {
+    yield* linkItems();
     const rows = yield* sql`
       SELECT * FROM (
         SELECT ${columns} FROM user_notifications WHERE read_at IS NULL
@@ -142,6 +184,7 @@ const make = Effect.gen(function* () {
           Effect.tap(() => notifyChanged),
           Effect.uninterruptible,
         );
+      yield* Effect.forkIn(linkItemsSoon, scope);
       return { id, title, threadId, projectId, createdAt };
     },
   );

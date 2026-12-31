@@ -170,6 +170,12 @@ import {
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { reviewPrompt } from "../appStore/reviewPrompt.ts";
+import {
+  notificationRenderers,
+  notificationRowContent,
+  type NotificationRows,
+  useNotificationItems,
+} from "../notifications/NotificationsSection.tsx";
 import { HostPressurePill } from "./HostPressurePill.tsx";
 import * as Actions from "./threadListActions.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
@@ -224,7 +230,7 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 
 // Card and slim rows are different view trees; separate cell types let UIKit reuse a cell that
 // already holds the right one, so React updates it instead of rebuilding it mid-scroll.
-type Rows = {
+type Rows = NotificationRows & {
   shelfGap: null;
   chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
   group: Parameters<typeof ThreadGroupHeader>[0] & { readonly sidebarPane: boolean };
@@ -280,6 +286,7 @@ const SHELF_PREFERENCE = {
 } as const;
 
 const chatRenderers: ListRenderers<Rows> = {
+  ...notificationRenderers,
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
   group: ({ item }) => <ThreadGroupHeader {...item.data} />,
@@ -372,6 +379,8 @@ function measureChatRows(
   const renderers: ListRenderers<Rows> = {
     ...chatRenderers,
     chips: measured("chips"),
+    notificationsHeader: measured("notificationsHeader"),
+    notification: measured("notification"),
     group: measured("group"),
     thread: measured("thread"),
     threadGroup: measured("threadGroup"),
@@ -405,6 +414,7 @@ function threadRowCellType(
 }
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
+  ...notificationRowContent,
   shelfGap: () => true,
   chips: (left, right) => left.key === right.key,
   group: (left, right) =>
@@ -827,6 +837,12 @@ function ChatsContent() {
     () => homeProjectDisplayNamesByKey(projects, projectScopes),
     [projects, projectScopes],
   );
+  const notificationItems = useNotificationItems({
+    searching,
+    projectNameByKey: projectDisplayNameByKey,
+    projectByKey,
+    sidebarPane: inSidebar,
+  });
   const connectedEnvironmentIds = useMemo(
     () =>
       new Set(
@@ -1508,6 +1524,9 @@ function ChatsContent() {
       (projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
         projectScope !== null ||
         (layout.projectFolders?.length ?? 0) > 0));
+  const emptyState = deriveHomeEmptyState(workspaceState, projects.length, m);
+  // Every thread can be archived while a notification from one is still unread.
+  const showsList = hasAnyThreads || (notificationItems.length > 0 && !emptyState.loading);
   const preferredFolderProjectRef = useMemo(() => {
     if (selectedThreadKey === null) return null;
     const thread = threads.find(
@@ -1523,7 +1542,7 @@ function ChatsContent() {
   // hands rows known at mount to the list in the commit that mounts it; the list applies them in
   // a microtask, so they draw in the same frame instead of a scheduler turn later.
   useLayoutEffect(() => {
-    if (!focused || !hasAnyThreads) return;
+    if (!focused || !showsList) return;
     // Android keeps Environment/Project filters in the header's funnel menu like apps/mobile.
     const shownChips = Platform.OS === "android" ? [] : rowChips;
     const chips =
@@ -1667,7 +1686,7 @@ function ChatsContent() {
         },
       });
     }
-    const next: ListItem<Rows>[] = [...chips, ...listRows];
+    const next: ListItem<Rows>[] = [...chips, ...notificationItems, ...listRows];
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
       if (firstShelf >= 0) {
@@ -1698,7 +1717,8 @@ function ChatsContent() {
     submit();
   }, [
     focused,
-    hasAnyThreads,
+    showsList,
+    notificationItems,
     environmentCount,
     rowChipsKey,
     rowChips,
@@ -1747,7 +1767,6 @@ function ChatsContent() {
     openAppLink({ kind: "settings", screen: { name: "Environments" } });
   const openAddEnvironment = () =>
     openAppLink({ kind: "settings", screen: { name: "AddEnvironment" } });
-  const emptyState = deriveHomeEmptyState(workspaceState, projects.length, m);
 
   useHardwareKeyboardCommand(THREAD_JUMP_KEYBINDING_COMMANDS, (command) => {
     if (deletingSelection) return false;
@@ -1950,7 +1969,7 @@ function ChatsContent() {
           : {})}
         railCompose
       />
-      {hasAnyThreads ? (
+      {showsList ? (
         chatsList
       ) : (
         <HomeEmptyState

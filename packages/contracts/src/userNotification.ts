@@ -5,6 +5,7 @@ import {
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
+  TurnItemId,
   UserNotificationId,
 } from "./baseSchemas.ts";
 
@@ -22,6 +23,8 @@ export const UserNotification = Schema.Struct({
   title: Schema.String,
   threadId: ThreadId,
   projectId: ProjectId,
+  /** The `send_to_user` call in the thread. Absent until the server has stored that call. */
+  itemId: Schema.optionalKey(TurnItemId),
   createdAt: IsoDateTime,
   /** Absent while unread. */
   readAt: Schema.optionalKey(IsoDateTime),

@@ -56,7 +56,11 @@ export function countUnreadUserNotifications(rows: ReadonlyArray<UserNotificatio
  */
 export function requestUserNotificationJump(row: UserNotificationRow): string {
   const threadKey = scopedThreadKey(scopeThreadRef(row.environmentId, row.notification.threadId));
-  // The timeline matches a sent message by its notification id as well as its item id.
-  requestThreadMessageJump(threadKey, row.notification.id as string as MessageId);
+  // The item id lets the thread load straight to the message. Until the server knows it, the
+  // timeline finds a loaded sent message by its notification id.
+  requestThreadMessageJump(
+    threadKey,
+    (row.notification.itemId ?? row.notification.id) as string as MessageId,
+  );
   return threadKey;
 }

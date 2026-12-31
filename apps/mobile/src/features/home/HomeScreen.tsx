@@ -110,6 +110,7 @@ import {
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
+import { NotificationsSection } from "../notifications/NotificationsSection";
 import { isThreadListRowItem, type ThreadListRowItem } from "../threads/threadList";
 import {
   insertThreadListShelfSpacer,
@@ -223,11 +224,11 @@ const ANDROID_LIST_TOP_SPACER_HEIGHT = 16;
 function createListScrollAnchor() {
   let anchor: { readonly key: string; readonly viewOffset: number } | null = null;
   return {
-    record: (state: LegendListState | undefined) => {
+    record: (state: LegendListState | undefined, headerSize: number) => {
       const row = state?.data[state.start] as { readonly key: string } | undefined;
       if (!state || !row) return;
-      // Row positions exclude the list header (the spacer below); the scroll offset includes it.
-      const top = state.positionAtIndex(state.start) + ANDROID_LIST_TOP_SPACER_HEIGHT;
+      // Row positions exclude the list header; the scroll offset includes it.
+      const top = state.positionAtIndex(state.start) + headerSize;
       anchor = { key: row.key, viewOffset: top - state.scroll };
     },
     resolve: (rows: ReadonlyArray<{ readonly key: string }>): ListScrollTarget | undefined => {
@@ -353,6 +354,7 @@ export function HomeScreen(props: HomeScreenProps) {
   };
   const onFabScroll = useFabScroll();
   const listRef = useRef<LegendListRef>(null);
+  const listHeaderSizeRef = useRef(ANDROID_LIST_TOP_SPACER_HEIGHT);
   const searchMode = threadsTab?.searchMode;
   const restoredOffset = threadsTab?.scrollOffset;
   useSearchScrollRestoration(searchMode, () => {
@@ -383,7 +385,9 @@ export function HomeScreen(props: HomeScreenProps) {
         "threads",
         Math.max(0, event.nativeEvent.contentOffset.y + contentTopInset),
       );
-      if (Platform.OS === "android") scrollAnchor.record(listRef.current?.getState());
+      if (Platform.OS === "android") {
+        scrollAnchor.record(listRef.current?.getState(), listHeaderSizeRef.current);
+      }
     }
     clearTimeout(activationTimerRef.current);
     activationTimerRef.current = setTimeout(
@@ -1083,6 +1087,14 @@ export function HomeScreen(props: HomeScreenProps) {
           }
         />
       ) : null}
+      {hasSearchQuery ? null : (
+        <NotificationsSection
+          pane={sidebarSurface ? "sidebar" : "screen"}
+          projectByKey={projectByKey}
+          projectDisplayNameByKey={projectDisplayNameByKey}
+          onOpenThread={props.onOpenThread}
+        />
+      )}
     </>
   );
 
@@ -1179,6 +1191,9 @@ export function HomeScreen(props: HomeScreenProps) {
                 recycleItems
                 extraData={extraData}
                 ListHeaderComponent={listHeader}
+                onMetricsChange={({ headerSize }) => {
+                  listHeaderSizeRef.current = headerSize;
+                }}
                 // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
                 ListHeaderComponentStyle={{ zIndex: 1 }}
                 ListFooterComponent={
