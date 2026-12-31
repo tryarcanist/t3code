@@ -7255,6 +7255,7 @@
   "eb14d290369ac632": "Mettre le groupe en veille…",
   "4c8a1ee83d5e3939": "Impossible de mettre le groupe en veille",
   "0d3c18666db35887": ["Actions du groupe ", ["name"]],
+  "0a6db18e8078b3ff": [["count", "plural", { "one": [["count"], " fil en cours"], "other": [["count"], " fils en cours"] }]],
   "f5deed8066f7edd5": "Déplacer vers le groupe",
   "56b266bf0bdd0a1c": "Ajouter au groupe",
   "f5abe37d221769d7": "Nouveau groupe…",

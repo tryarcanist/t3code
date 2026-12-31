@@ -9,7 +9,6 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   buildUserNotificationRows,
   countUnreadUserNotifications,
-  requestUserNotificationJump,
   type UserNotificationRow,
 } from "@t3tools/client-runtime/state/userNotifications";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -18,7 +17,6 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
-import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import {
   type ListDataSourceConfig,
   type ListItem,
@@ -29,13 +27,10 @@ import {
 import { useMemo, useState } from "react";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
-import type { DetailRoutes } from "../../routes.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
-import { environmentThreadShells, warmThread } from "../../state/threads.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { RelativeTimeText } from "../../ui/RelativeTimeText.tsx";
@@ -43,6 +38,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { alert } from "../../ui/uikit.ts";
 import { SIDEBAR_EDGE_INSET } from "../home/ThreadListParts.tsx";
 import { themeRowStyles } from "../home/ThreadListRow.tsx";
+import { useOpenNotification } from "./openNotification.ts";
 
 type EnvironmentNotifications = {
   readonly environmentId: EnvironmentId;
@@ -78,6 +74,11 @@ const userNotificationListsAtom = Atom.make((get) =>
   Atom.withLabel("nitro:user-notification-lists"),
 );
 
+/** The rows the section lists until its history opens, newest first, for the folders' status lines. */
+export const userNotificationRowsAtom = Atom.map(userNotificationListsAtom, (lists) =>
+  buildUserNotificationRows(lists, { includeRead: false }),
+).pipe(Atom.withLabel("nitro:user-notification-rows"));
+
 function toggleExpanded() {
   void savePreferences({
     threadListNotificationsExpanded: !readPreferences().threadListNotificationsExpanded,
@@ -92,14 +93,6 @@ const markableIds = (lists: ReadonlyArray<EnvironmentNotifications>) =>
         canMarkRead && notifications.some(({ readAt }) => readAt === undefined),
     )
     .map(({ environmentId }) => environmentId);
-
-function markRead({ environmentId, notification, unread }: UserNotificationRow) {
-  if (!unread || !appAtomRegistry.get(markReadCommand.permissionAtom(environmentId))) return;
-  void runAtomCommand(appAtomRegistry, markReadCommand, {
-    environmentId,
-    input: { ids: [notification.id] },
-  });
-}
 
 async function markAllRead() {
   // A retained cell can hold an older press handler, so this reads the lists as they are now.
@@ -296,29 +289,15 @@ function NotificationsHeader(props: NotificationRows["notificationsHeader"]) {
 
 function NotificationListRow(props: NotificationRows["notification"]) {
   const theme = useTheme();
-  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
-  const splitRole = useSplitRole();
+  const openNotification = useOpenNotification();
   const { row, projectName, sidebarPane } = props;
-  const { environmentId, notification, unread } = row;
+  const { notification, unread } = row;
   const rowStyles = themeRowStyles(theme);
   const tone = sidebarPane ? rowStyles.sidebarTone : rowStyles.screenTone;
-  const open = () => {
-    const threadRef = { environmentId, threadId: notification.threadId };
-    requestUserNotificationJump(row);
-    const release = warmThread(threadRef);
-    selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
-      ...threadRef,
-      title: appAtomRegistry.get(environmentThreadShells.threadShellAtom(threadRef))?.title ?? "",
-      subtitle: projectName,
-    });
-    // The thread screen's readers hold the subscription by then.
-    setTimeout(release, 1000);
-    markRead(row);
-  };
   return (
     <View>
       <Pressable
-        onPress={open}
+        onPress={() => openNotification(row, projectName)}
         layout={{
           minHeight: 44,
           flexDirection: "row",
@@ -387,6 +366,15 @@ export const notificationRenderers: ListRenderers<NotificationRows> = {
   notification: ({ item }) => <NotificationListRow {...item.data} />,
 };
 
+/**
+ * A key names one notification. It changes when it is read, and when the server learns its thread
+ * item seconds after it arrives, which is what a press opens the thread at.
+ */
+export const sameNotificationRow = (left: UserNotificationRow, right: UserNotificationRow) =>
+  left.key === right.key &&
+  left.unread === right.unread &&
+  left.notification.itemId === right.notification.itemId;
+
 export const notificationRowContent: NonNullable<
   ListDataSourceConfig<NotificationRows>["isContentEqualByType"]
 > = {
@@ -397,9 +385,8 @@ export const notificationRowContent: NonNullable<
     left.data.canMarkAllRead === right.data.canMarkAllRead &&
     left.data.endsSection === right.data.endsSection &&
     left.data.sidebarPane === right.data.sidebarPane,
-  // A key names one notification, and only its being read changes.
   notification: (left, right) =>
-    left.data.row.unread === right.data.row.unread &&
+    sameNotificationRow(left.data.row, right.data.row) &&
     left.data.projectName === right.data.projectName &&
     left.data.endsSection === right.data.endsSection &&
     left.data.sidebarPane === right.data.sidebarPane,

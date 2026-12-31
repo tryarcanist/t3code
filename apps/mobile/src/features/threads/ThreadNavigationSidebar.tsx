@@ -94,6 +94,8 @@ import { usePendingTaskListActions } from "../home/usePendingTaskListActions";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useFabScroll } from "../home/FabScrollContext";
 import { NotificationsSection } from "../notifications/NotificationsSection";
+import { useOpenUserNotification } from "../notifications/useOpenUserNotification";
+import { useProjectFolderStatusLines } from "../notifications/useProjectFolderStatusLines";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColumn";
 import { useThreadRowLayout, useThreadSwipes } from "./thread-row-layout";
@@ -352,6 +354,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     collapsedKeys: collapsedProjectFolderKeys,
     selectedThreadKey,
   });
+  const folderStatusLineByKey = useProjectFolderStatusLines(folderScopeByKey, launchingThreads);
+  const openNotification = useOpenUserNotification(props.onOpenThread);
   const now = useThreadListNow(threads);
   const {
     providersByEnvironmentId,
@@ -548,6 +552,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     selectedThreadKeys,
     preferredFolderProjectKey,
     folderScopeByKey,
+    folderStatusLineByKey,
     projectByKey,
     projectIconFallbacksByKey,
     projectDisplayNameByKey,
@@ -752,6 +757,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         return renderThreadListProjectFolderRow({
           item,
           scopeByKey: folderScopeByKey,
+          statusLineByKey: folderStatusLineByKey,
+          onOpenNotification: openNotification,
           resolveNewThreadProject: (scope) =>
             resolveNewThreadProject(
               scope,

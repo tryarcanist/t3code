@@ -6743,6 +6743,7 @@
   "eb14d290369ac632": "Snooze group…",
   "4c8a1ee83d5e3939": "Could not snooze group",
   "0d3c18666db35887": ["Group actions for ", ["name"]],
+  "0a6db18e8078b3ff": [["count", "plural", { "one": [["count"], " thread working"], "other": [["count"], " threads working"] }]],
   "f5deed8066f7edd5": "Move to group",
   "56b266bf0bdd0a1c": "Add to group",
   "f5abe37d221769d7": "New group…",

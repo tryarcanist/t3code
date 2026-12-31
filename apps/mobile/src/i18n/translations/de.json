@@ -7391,6 +7391,7 @@
   "eb14d290369ac632": "Gruppe zurückstellen…",
   "4c8a1ee83d5e3939": "Gruppe konnte nicht zurückgestellt werden",
   "0d3c18666db35887": ["Gruppenaktionen für ", ["name"]],
+  "0a6db18e8078b3ff": [["count", "plural", { "one": [["count"], " Thread arbeitet"], "other": [["count"], " Threads arbeiten"] }]],
   "f5deed8066f7edd5": "In Gruppe verschieben",
   "56b266bf0bdd0a1c": "Zu Gruppe hinzufügen",
   "f5abe37d221769d7": "Neue Gruppe…",

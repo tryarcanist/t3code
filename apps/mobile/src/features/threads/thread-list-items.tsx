@@ -99,6 +99,10 @@ import type {
   ThreadListProjectFolderMoreListItem,
   ThreadListVariant,
 } from "@t3tools/client-runtime/state/thread-list";
+import type {
+  ProjectFolderStatusLine,
+  UserNotificationRow,
+} from "@t3tools/client-runtime/state/userNotifications";
 import type { HomeProjectScope } from "../home/homeThreadList";
 import {
   ProviderIcon,
@@ -599,19 +603,24 @@ const FOLDER_DOT_CLASS_NAME: Record<ProjectFolderDot, string> = {
   working: "bg-adaptive-sky-600-400",
 };
 
+/** Lines up with the folder's name, past its icon. */
+const FOLDER_STATUS_LINE_CLASS_NAME = "min-h-7 pb-2 pl-7 pr-2";
+
 const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeader(props: {
   readonly scope: HomeProjectScope;
   readonly collapsed: boolean;
   readonly hiddenCount: number;
   readonly dot: ProjectFolderDot | null;
+  readonly statusLine: ProjectFolderStatusLine | undefined;
   readonly disabled?: boolean;
   readonly pane?: "screen" | "sidebar";
   readonly onToggle: (folderKey: string) => void;
+  readonly onOpenNotification: (row: UserNotificationRow) => void;
   readonly targetProject?: EnvironmentProject | undefined;
   readonly onNewThreadInProject?: ((project: EnvironmentProject) => void) | undefined;
 }) {
   const gt = useGT();
-  const { scope, targetProject, onNewThreadInProject } = props;
+  const { scope, statusLine, targetProject, onNewThreadInProject } = props;
   const project = scope.representative;
   const sidebarPane = props.pane === "sidebar";
   const mutedText = sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-muted";
@@ -626,44 +635,94 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
           : props.dot === "working"
             ? gt`${{ project: scope.title }}, working`
             : scope.title;
+  const workingLabel =
+    statusLine?.type === "working"
+      ? gt`${plural(
+          { count: statusLine.count },
+          {
+            one: part`${{ count: statusLine.count }} thread working`,
+            other: part`${{ count: statusLine.count }} threads working`,
+          },
+        )}`
+      : undefined;
   return (
-    <View className={cn("mt-2 flex-row items-center", sidebarPane ? "pl-3 pr-1" : "pl-5 pr-3")}>
-      <Pressable
-        accessibilityLabel={folderLabel}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: props.disabled, expanded: !props.collapsed }}
-        className="min-h-10 flex-1 flex-row items-center gap-2 pr-2"
-        disabled={props.disabled}
-        onPress={() => props.onToggle(scope.key)}
-        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-      >
-        <ProjectFavicon
-          environmentId={project.environmentId}
-          faviconPath={project.faviconPath}
-          projectIcon={project.projectIcon}
-          size={20}
-          projectTitle={project.title}
-          workspaceRoot={project.workspaceRoot}
-          fallbackProjects={groupIconFallbacks(scope.projects, project)}
-        />
-        <Text
+    <View
+      className={cn(
+        "mt-2 flex-row",
+        // The buttons stay level with the name when a status line is under it.
+        statusLine ? "items-start" : "items-center",
+        sidebarPane ? "pl-3 pr-1" : "pl-5 pr-3",
+      )}
+    >
+      <View className="min-w-0 flex-1">
+        <Pressable
+          accessibilityLabel={folderLabel}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: props.disabled, expanded: !props.collapsed }}
+          accessibilityValue={workingLabel === undefined ? undefined : { text: workingLabel }}
           className={cn(
-            "min-w-0 flex-1 text-base font-t3-medium",
-            sidebarPane ? "text-drawer-foreground" : "text-foreground",
+            "flex-row items-center gap-2 pr-2",
+            statusLine ? "min-h-8 pt-2" : "min-h-10",
           )}
-          numberOfLines={1}
+          disabled={props.disabled}
+          onPress={() => props.onToggle(scope.key)}
+          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
         >
-          {scope.title}
-        </Text>
-        {props.dot ? (
-          <View className={cn("h-1.5 w-1.5 rounded-full", FOLDER_DOT_CLASS_NAME[props.dot])} />
-        ) : null}
-        {props.collapsed && props.hiddenCount > 0 ? (
-          <Text className={cn("shrink-0 text-xs tabular-nums", mutedText)}>
-            {props.hiddenCount}
+          <ProjectFavicon
+            environmentId={project.environmentId}
+            faviconPath={project.faviconPath}
+            projectIcon={project.projectIcon}
+            size={20}
+            projectTitle={project.title}
+            workspaceRoot={project.workspaceRoot}
+            fallbackProjects={groupIconFallbacks(scope.projects, project)}
+          />
+          <Text
+            className={cn(
+              "min-w-0 flex-1 text-base font-t3-medium",
+              sidebarPane ? "text-drawer-foreground" : "text-foreground",
+            )}
+            numberOfLines={1}
+          >
+            {scope.title}
           </Text>
-        ) : null}
-      </Pressable>
+          {props.dot ? (
+            <View className={cn("h-1.5 w-1.5 rounded-full", FOLDER_DOT_CLASS_NAME[props.dot])} />
+          ) : null}
+          {props.collapsed && props.hiddenCount > 0 ? (
+            <Text className={cn("shrink-0 text-xs tabular-nums", mutedText)}>
+              {props.hiddenCount}
+            </Text>
+          ) : null}
+        </Pressable>
+        {statusLine?.type === "notification" ? (
+          <Pressable
+            accessibilityHint={gt`Opens the thread`}
+            accessibilityRole="button"
+            className={FOLDER_STATUS_LINE_CLASS_NAME}
+            onPress={() => props.onOpenNotification(statusLine.row)}
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Text className={cn("text-xs", mutedText)} numberOfLines={1}>
+              {statusLine.row.notification.title}
+            </Text>
+          </Pressable>
+        ) : workingLabel === undefined ? null : (
+          // Screen readers hear it as the value of the folder's button.
+          <Pressable
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            className={FOLDER_STATUS_LINE_CLASS_NAME}
+            disabled={props.disabled}
+            onPress={() => props.onToggle(scope.key)}
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Text className={cn("text-xs", mutedText)} numberOfLines={1}>
+              {workingLabel}
+            </Text>
+          </Pressable>
+        )}
+      </View>
       {targetProject && onNewThreadInProject ? (
         <Pressable
           accessibilityLabel={gt`New thread in ${{ project: scope.title }}`}
@@ -1104,6 +1163,8 @@ const ThreadListProjectFolderMoreRow = memo(function ThreadListProjectFolderMore
 export function renderThreadListProjectFolderRow(input: {
   readonly item: ThreadListProjectFolderListItem | ThreadListProjectFolderMoreListItem;
   readonly scopeByKey: ReadonlyMap<string, HomeProjectScope>;
+  readonly statusLineByKey: ReadonlyMap<string, ProjectFolderStatusLine>;
+  readonly onOpenNotification: (row: UserNotificationRow) => void;
   readonly resolveNewThreadProject: (scope: HomeProjectScope) => EnvironmentProject | undefined;
   readonly onNewThreadInProject: (project: EnvironmentProject) => void;
   readonly onToggle: (folderKey: string) => void;
@@ -1129,6 +1190,8 @@ export function renderThreadListProjectFolderRow(input: {
       collapsed={input.item.collapsed}
       hiddenCount={input.item.hiddenCount}
       dot={input.item.dot}
+      statusLine={input.statusLineByKey.get(scope.key)}
+      onOpenNotification={input.onOpenNotification}
       disabled={input.item.disabled}
       onToggle={input.onToggle}
       targetProject={targetProject}

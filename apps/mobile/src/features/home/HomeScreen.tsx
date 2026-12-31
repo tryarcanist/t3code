@@ -111,6 +111,8 @@ import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { NotificationsSection } from "../notifications/NotificationsSection";
+import { useOpenUserNotification } from "../notifications/useOpenUserNotification";
+import { useProjectFolderStatusLines } from "../notifications/useProjectFolderStatusLines";
 import { isThreadListRowItem, type ThreadListRowItem } from "../threads/threadList";
 import {
   insertThreadListShelfSpacer,
@@ -511,6 +513,8 @@ export function HomeScreen(props: HomeScreenProps) {
     collapsedKeys: collapsedProjectFolderKeys,
     selectedThreadKey,
   });
+  const folderStatusLineByKey = useProjectFolderStatusLines(folderScopeByKey, props.threads);
+  const openNotification = useOpenUserNotification(props.onOpenThread);
   const now = useThreadListNow(props.threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
@@ -784,6 +788,8 @@ export function HomeScreen(props: HomeScreenProps) {
       return renderThreadListProjectFolderRow({
         item,
         scopeByKey: folderScopeByKey,
+        statusLineByKey: folderStatusLineByKey,
+        onOpenNotification: openNotification,
         resolveNewThreadProject: (scope) =>
           resolveNewThreadProject(
             scope,
@@ -949,6 +955,7 @@ export function HomeScreen(props: HomeScreenProps) {
     selectedThreadKeys,
     preferredFolderProjectKey,
     folderScopeByKey,
+    folderStatusLineByKey,
     threadSearchMatchByKey,
     rowLayout,
     threadSwipes,

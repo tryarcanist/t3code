@@ -78,6 +78,10 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { createThreadRowProviderInstanceResolver } from "@t3tools/client-runtime/state/thread-provider-instance";
 import {
+  resolveProjectFolderStatusLine,
+  type ProjectFolderStatusLine,
+} from "@t3tools/client-runtime/state/userNotifications";
+import {
   MOBILE_DEFAULT_STORED_LAYOUT,
   resolveSidebarRowLayout,
   withoutSidebarRowItem,
@@ -174,7 +178,9 @@ import {
   notificationRenderers,
   notificationRowContent,
   type NotificationRows,
+  sameNotificationRow,
   useNotificationItems,
+  userNotificationRowsAtom,
 } from "../notifications/NotificationsSection.tsx";
 import { HostPressurePill } from "./HostPressurePill.tsx";
 import * as Actions from "./threadListActions.ts";
@@ -251,6 +257,7 @@ type Rows = NotificationRows & {
     readonly collapsed: boolean;
     readonly hiddenCount: number;
     readonly dot: ProjectFolderDot | null;
+    readonly statusLine: ProjectFolderStatusLine | null;
     readonly newThreadProjectKey?: string;
     readonly sidebarPane: boolean;
     readonly onToggle: () => void;
@@ -413,6 +420,15 @@ function threadRowCellType(
   return item.variant === "slim" ? "threadSlim" : "thread";
 }
 
+function sameStatusLine(
+  left: ProjectFolderStatusLine | null,
+  right: ProjectFolderStatusLine | null,
+): boolean {
+  if (left === null || right === null) return left === right;
+  if (left.type === "working") return right.type === "working" && left.count === right.count;
+  return right.type === "notification" && sameNotificationRow(left.row, right.row);
+}
+
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   ...notificationRowContent,
   shelfGap: () => true,
@@ -446,6 +462,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.collapsed === right.data.collapsed &&
     left.data.hiddenCount === right.data.hiddenCount &&
     left.data.dot === right.data.dot &&
+    sameStatusLine(left.data.statusLine, right.data.statusLine) &&
     left.data.newThreadProjectKey === right.data.newThreadProjectKey &&
     left.data.sidebarPane === right.data.sidebarPane,
   projectFolderMore: (left, right) =>
@@ -951,6 +968,29 @@ function ChatsContent() {
     preferences.threadListCollapsedProjectFolders,
     showAllFolderKeys,
   ]);
+  const notificationRows = useAtomValueWhileVisible(userNotificationRowsAtom, focused);
+  const folderStatusLineByKey = useMemo(() => {
+    const threadsByProject = new Map<string, EnvironmentThreadShell[]>();
+    for (const thread of folderScopeByKey.size === 0 ? [] : threads) {
+      if (thread.archivedAt !== null) continue;
+      const projectKey = `${thread.environmentId}:${thread.projectId}`;
+      const projectThreads = threadsByProject.get(projectKey);
+      if (projectThreads === undefined) threadsByProject.set(projectKey, [thread]);
+      else projectThreads.push(thread);
+    }
+    return new Map(
+      [...folderScopeByKey].map(([folderKey, scope]) => [
+        folderKey,
+        resolveProjectFolderStatusLine({
+          memberProjectRefs: scope.projectRefs,
+          rows: notificationRows,
+          threads: scope.projectRefs.flatMap(
+            (ref) => threadsByProject.get(`${ref.environmentId}:${ref.projectId}`) ?? [],
+          ),
+        }),
+      ]),
+    );
+  }, [folderScopeByKey, notificationRows, threads]);
   // A thread can stop working when the threads change, or when its exit grace expires.
   const inboxVersion = useSyncExternalStoreWhileVisible(
     threadListInboxReturns.subscribe,
@@ -1628,6 +1668,7 @@ function ChatsContent() {
             collapsed: entry.collapsed,
             hiddenCount: entry.hiddenCount,
             dot: entry.dot,
+            statusLine: folderStatusLineByKey.get(entry.folderKey) ?? null,
             sidebarPane: inSidebar,
             onToggle: () => toggleProjectFolder(entry.folderKey),
             ...(targetProject
@@ -1735,6 +1776,7 @@ function ChatsContent() {
     snoozeEnvironmentIds,
     flatSidebarEnabled,
     folderScopeByKey,
+    folderStatusLineByKey,
     preferredFolderProjectRef,
     toggleProjectFolder,
     toggleThreadGroup,

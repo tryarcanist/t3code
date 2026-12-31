@@ -7,7 +7,6 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   buildUserNotificationRows,
   countUnreadUserNotifications,
-  requestUserNotificationJump,
   type UserNotificationRow,
 } from "@t3tools/client-runtime/state/userNotifications";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -27,6 +26,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { userNotificationListsAtom } from "../../state/user-notifications";
 import type { OpenThread } from "../home/HostPressurePill";
+import { useOpenUserNotification } from "./useOpenUserNotification";
 
 /** Messages agents listed for the user, above the thread list's own sections. */
 export function NotificationsSection(props: {
@@ -41,6 +41,7 @@ export function NotificationsSection(props: {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const markRead = useAtomCommand(serverEnvironment.markUserNotificationsRead);
+  const openNotification = useOpenUserNotification(props.onOpenThread);
   const [showHistory, setShowHistory] = useState(false);
   const allRows = buildUserNotificationRows(lists, { includeRead: true });
   const recentRows = buildUserNotificationRows(lists, { includeRead: false });
@@ -73,14 +74,6 @@ export function NotificationsSection(props: {
     if (failed?._tag === "Failure") {
       Dialog.alert(gt`Could not mark notifications read`, atomCommandFailureMessage(failed, m));
     }
-  };
-  const openRow = (row: UserNotificationRow) => {
-    const { environmentId, notification } = row;
-    if (row.unread && markable.some((list) => list.environmentId === environmentId)) {
-      void markRead({ environmentId, input: { ids: [notification.id] } });
-    }
-    requestUserNotificationJump(row);
-    props.onOpenThread({ environmentId, threadId: notification.threadId });
   };
 
   return (
@@ -165,7 +158,7 @@ export function NotificationsSection(props: {
                   props.projectByKey.get(key)?.title ??
                   null
                 }
-                onPress={() => openRow(row)}
+                onPress={() => openNotification(row)}
               />
             );
           })

@@ -6995,6 +6995,7 @@
   "eb14d290369ac632": "Pausa grupp…",
   "4c8a1ee83d5e3939": "Kunde inte pausa gruppen",
   "0d3c18666db35887": ["Gruppåtgärder för ", ["name"]],
+  "0a6db18e8078b3ff": [["count", "plural", { "one": [["count"], " tråd arbetar"], "other": [["count"], " trådar arbetar"] }]],
   "f5deed8066f7edd5": "Flytta till grupp",
   "56b266bf0bdd0a1c": "Lägg till i grupp",
   "f5abe37d221769d7": "Ny grupp…",

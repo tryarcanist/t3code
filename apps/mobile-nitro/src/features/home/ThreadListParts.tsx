@@ -7,6 +7,7 @@ import {
   type ProjectFolderDot,
   type ThreadListGroupHeading,
 } from "@t3tools/client-runtime/state/thread-list";
+import type { ProjectFolderStatusLine } from "@t3tools/client-runtime/state/userNotifications";
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import {
   threadGroupPinnable,
@@ -32,6 +33,7 @@ import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme, type Theme } from "../../ui/theme.ts";
 import { alert } from "../../ui/uikit.ts";
+import { useOpenNotification } from "../notifications/openNotification.ts";
 import { ThreadGroupIcon } from "./ThreadGroupEditSheet.tsx";
 import {
   chooseNewThreadInGroup,
@@ -415,17 +417,60 @@ export function ThreadGroupHeader(props: {
   );
 }
 
+// Lines up with the folder's name, past its 20 pt icon. The padding is part of the touch target.
+const FOLDER_STATUS_LAYOUT = {
+  paddingTop: 2,
+  paddingBottom: 8,
+  paddingLeft: 28,
+  paddingRight: 8,
+} as const;
+
+/** Under a folder's name: its newest unread notification, which a press opens, or its working threads. */
+function ProjectFolderStatus(props: {
+  readonly line: ProjectFolderStatusLine;
+  readonly projectName: string;
+  readonly color: string;
+  readonly onToggle: () => void;
+}) {
+  const m = useMessages();
+  const openNotification = useOpenNotification();
+  const { line, projectName, onToggle } = props;
+  const count = line.type === "working" ? line.count : 0;
+  return (
+    <Pressable
+      onPress={line.type === "working" ? onToggle : () => openNotification(line.row, projectName)}
+      layout={FOLDER_STATUS_LAYOUT}
+    >
+      <Text
+        fontSize={13}
+        lineHeight={17}
+        color={props.color}
+        numberOfLines={1}
+        ellipsizeMode="tail"
+      >
+        {line.type === "working"
+          ? m(
+              msg`${plural({ count }, { one: part`${{ count }} thread working`, other: part`${{ count }} threads working` })}`,
+            )
+          : line.row.notification.title}
+      </Text>
+    </Pressable>
+  );
+}
+
 export function ProjectFolderHeader(props: {
   readonly scope: HomeProjectScope;
   readonly collapsed: boolean;
   readonly hiddenCount: number;
   readonly dot: ProjectFolderDot | null;
+  readonly statusLine: ProjectFolderStatusLine | null;
   readonly onToggle: () => void;
   readonly onNewThread?: (() => void) | undefined;
   readonly sidebarPane?: boolean;
 }) {
   const theme = useTheme();
   const m = useMessages();
+  const { statusLine } = props;
   const project = props.scope.representative;
   const sidebarPane = props.sidebarPane === true;
   const titleColor = sidebarPane ? theme.drawerForeground : theme.foreground;
@@ -434,54 +479,65 @@ export function ProjectFolderHeader(props: {
     <View
       layout={{
         flexDirection: "row",
-        alignItems: "center",
+        // The buttons stay level with the name when a status line is under it.
+        alignItems: statusLine === null ? "center" : "flex-start",
         marginTop: 8,
         paddingLeft: sidebarPane ? SIDEBAR_EDGE_INSET : 20,
         paddingRight: sidebarPane ? 10 : 12,
       }}
     >
-      <Pressable
-        onPress={props.onToggle}
-        layout={{
-          flex: 1,
-          minHeight: 40,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 8,
-          paddingRight: 8,
-        }}
-      >
-        <ProjectFavicon
-          environmentId={project.environmentId}
-          projectTitle={project.title}
-          workspaceRoot={project.workspaceRoot}
-          faviconPath={project.faviconPath}
-          projectIcon={project.projectIcon}
-          size={20}
-          fallbackProjects={groupIconFallbacks(props.scope.projects, project)}
-        />
-        <Text
-          fontSize={16}
-          fontWeight="medium"
-          color={titleColor}
-          numberOfLines={1}
-          iosRenderer="label"
-          layout={{ flex: 1 }}
+      <View layout={{ flex: 1 }}>
+        <Pressable
+          onPress={props.onToggle}
+          layout={{
+            minHeight: statusLine === null ? 40 : 32,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingTop: statusLine === null ? 0 : 8,
+            paddingRight: 8,
+          }}
         >
-          {props.scope.title}
-        </Text>
-        {props.dot !== null ? (
-          <View
-            layout={{ width: 6, height: 6 }}
-            style={{ background: FOLDER_DOT_COLOR[props.dot](theme), cornerRadius: 3 }}
+          <ProjectFavicon
+            environmentId={project.environmentId}
+            projectTitle={project.title}
+            workspaceRoot={project.workspaceRoot}
+            faviconPath={project.faviconPath}
+            projectIcon={project.projectIcon}
+            size={20}
+            fallbackProjects={groupIconFallbacks(props.scope.projects, project)}
           />
-        ) : null}
-        {props.collapsed && props.hiddenCount > 0 ? (
-          <Text fontSize={12} color={mutedColor}>
-            {String(props.hiddenCount)}
+          <Text
+            fontSize={16}
+            fontWeight="medium"
+            color={titleColor}
+            numberOfLines={1}
+            iosRenderer="label"
+            layout={{ flex: 1 }}
+          >
+            {props.scope.title}
           </Text>
-        ) : null}
-      </Pressable>
+          {props.dot !== null ? (
+            <View
+              layout={{ width: 6, height: 6 }}
+              style={{ background: FOLDER_DOT_COLOR[props.dot](theme), cornerRadius: 3 }}
+            />
+          ) : null}
+          {props.collapsed && props.hiddenCount > 0 ? (
+            <Text fontSize={12} color={mutedColor}>
+              {String(props.hiddenCount)}
+            </Text>
+          ) : null}
+        </Pressable>
+        {statusLine === null ? null : (
+          <ProjectFolderStatus
+            line={statusLine}
+            projectName={props.scope.title}
+            color={mutedColor}
+            onToggle={props.onToggle}
+          />
+        )}
+      </View>
       {props.onNewThread === undefined ? null : (
         <Pressable
           onPress={props.onNewThread}

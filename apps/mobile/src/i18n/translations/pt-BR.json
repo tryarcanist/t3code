@@ -7197,6 +7197,7 @@
   "eb14d290369ac632": "Adiar grupo…",
   "4c8a1ee83d5e3939": "Não foi possível adiar o grupo",
   "0d3c18666db35887": ["Ações do grupo ", ["name"]],
+  "0a6db18e8078b3ff": [["count", "plural", { "one": [["count"], " thread em andamento"], "other": [["count"], " threads em andamento"] }]],
   "f5deed8066f7edd5": "Mover para o grupo",
   "56b266bf0bdd0a1c": "Adicionar ao grupo",
   "f5abe37d221769d7": "Novo grupo…",
