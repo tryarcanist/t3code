@@ -26,7 +26,10 @@ import * as Stream from "effect/Stream";
 
 /** Read rows a client still lists under the unread ones. */
 const READ_HISTORY_LIMIT = 50;
-/** Stops a looping agent from filling the table; read rows go first, oldest first. */
+/**
+ * Stops a looping agent from filling the table. Rows of deleted threads go first (reads hide
+ * them, and they return if the thread is imported again), then read rows, oldest first.
+ */
 const MAX_STORED = 1_000;
 
 export class UserNotificationService extends Context.Service<
@@ -173,17 +176,11 @@ const make = Effect.gen(function* () {
                 (notification_id, title, thread_id, project_id, created_at, read_at)
               VALUES (${id}, ${title}, ${threadId}, ${projectId}, ${createdAt}, NULL)
             `;
-            // Reads hide a deleted thread's rows; drop them here so they never take a slot.
-            yield* sql`
-              DELETE FROM user_notifications WHERE thread_id IN (
-                SELECT thread_id FROM orchestration_v2_projection_threads
-                WHERE deleted_at IS NOT NULL
-              )
-            `;
             yield* sql`
               DELETE FROM user_notifications WHERE notification_id IN (
                 SELECT notification_id FROM user_notifications
-                ORDER BY read_at IS NULL DESC, created_at DESC LIMIT -1 OFFSET ${MAX_STORED}
+                ORDER BY ${threadExists} DESC, read_at IS NULL DESC, created_at DESC
+                LIMIT -1 OFFSET ${MAX_STORED}
               )
             `;
           }),

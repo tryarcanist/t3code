@@ -74,16 +74,6 @@ it.layer(layer)("UserNotificationService", (it) => {
           '2026-12-31T00:00:00.000Z', '2026-12-31T00:00:00.000Z', '2026-12-31T01:00:00.000Z', '{}')
       `;
       assert.deepStrictEqual((yield* notifications.list()).notifications, []);
-      // The next notification drops them for good, so hidden rows never fill the table.
-      yield* notifications.add({
-        title: "Other thread",
-        threadId: ThreadId.make("thread-2"),
-        projectId,
-      });
-      const [stored] = yield* sql<{ total: number }>`
-        SELECT count(*) AS total FROM user_notifications WHERE thread_id = ${threadId}
-      `;
-      assert.strictEqual(stored?.total, 0);
     }),
   );
 
@@ -152,6 +142,34 @@ it.layer(layer)("UserNotificationService", (it) => {
         FROM user_notifications
       `;
       assert.deepStrictEqual({ ...counts }, { total: 1000, oldUnread: 1 });
+
+      // Hidden rows of a deleted thread give up their slots before any row the user can open.
+      yield* sql`UPDATE user_notifications SET thread_id = 'thread-gone', read_at = NULL
+        WHERE notification_id LIKE 'notification:read-9%'`;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_threads
+          (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+           created_at, updated_at, deleted_at, payload_json)
+        VALUES ('thread-gone', 'project-1', 't', 'p', 'full-access', 'default',
+          '2026-12-31T00:00:00.000Z', '2026-12-31T00:00:00.000Z', '2026-12-31T01:00:00.000Z', '{}')
+      `;
+      const [before] = yield* sql<{ gone: number; live: number }>`
+        SELECT sum(thread_id = 'thread-gone') AS gone, sum(thread_id <> 'thread-gone') AS live
+        FROM user_notifications
+      `;
+      yield* notifications.add({
+        title: "newer",
+        threadId: ThreadId.make("thread-cap"),
+        projectId: ProjectId.make("project-1"),
+      });
+      const [after] = yield* sql<{ gone: number; live: number }>`
+        SELECT sum(thread_id = 'thread-gone') AS gone, sum(thread_id <> 'thread-gone') AS live
+        FROM user_notifications
+      `;
+      assert.deepStrictEqual(
+        { ...after },
+        { gone: (before?.gone ?? 0) - 1, live: (before?.live ?? 0) + 1 },
+      );
     }),
   );
 });

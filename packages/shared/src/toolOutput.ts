@@ -326,13 +326,15 @@ export function sentMessageFromToolItem(item: {
   return output?.isError ? undefined : output?.sentMessage;
 }
 
-/** The Notifications row `send_to_user` made for its message, when it was asked to notify. */
+/**
+ * The Notifications row `send_to_user` made for its message, when it was asked to notify. Only
+ * that tool's result carries the id, so the tool name needs no check.
+ */
 export function notificationIdFromToolItem(item: {
-  readonly toolName: string | null | undefined;
   readonly output?: unknown;
 }): string | undefined {
-  if (sentMessageFromToolItem(item) === undefined) return undefined;
-  return compactDynamicToolOutput(item.output)?.notificationId;
+  const output = compactDynamicToolOutput(item.output);
+  return output?.isError ? undefined : output?.notificationId;
 }
 
 /** The thread-owned file `preview_recording_stop` stored for the agent. */
